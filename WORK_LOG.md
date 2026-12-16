@@ -2,6 +2,17 @@
 
 ---
 
+## 📅 2026-12-16 (iteration: production smoke weak-ETag fix round 7)
+* **คำสั่ง:** Ledger แจ้ง owner อนุมัติ deploy, push commit `bff4ffe` + deploy production + ตั้ง Vercel Blob/env/GitHub secret แล้ว smoke test กับ Vercel Blob จริงพบ BUG: หลังสร้าง state ครั้งแรก ทุก CAS write ได้ 503 busy เพราะ GET ETag เป็น weak `W/"<hash>"` แต่ PUT `ifMatch` ต้องใช้ strong `"<hash>"` (weak ได้ 412); แก้ minimal ใน working tree ห้าม commit/push/deploy เอง
+* **สิ่งที่ทำ:**
+  - `lib/push.js`: เพิ่ม `normalizeStrongEtag(etag) = etag.trim().replace(/^W\//i, '').trim()` และ export; `writeState` ส่ง `ifMatch: normalizeStrongEtag(etag)` (strong) ทุก conditional overwrite, ถ้า normalize แล้วว่าง throw/fail closed `state_etag_missing`; `readState` ตรวจ etag หลัง normalize; creation path `allowOverwrite:false` คงเดิม; `extractEtag` ยังอ่าน `result.blob.etag` ก่อน fallback headers เหมือนเดิม; retry conflict เดิมคงอยู่
+  - `tests/web-push.test.js`: fake Vercel Blob เปลี่ยนให้ตรง production จริง: `get()` คืน weak content-hash `W/"<sha256(body)>"` ทั้ง headers และ `blob.etag`, `put()` คืน strong `"<sha256(body)>"` (body เดิม etag เดิม), `put`/`del` ที่ได้ ifMatch weak `W/...` throw `BlobPreconditionFailedError` จริง, strong but stale ก็ throw; เพิ่ม regression production weak-ETag: GET weak → `normalizeStrongEtag` = strong, weak raw ifMatch 412, identical body same strong ETag, sequential subscribe/update/resubscribe/test/unsubscribe หลัง state มีอยู่แล้วได้ 200 ทั้งหมด (ไม่ 503 busy) และทุก conditional write ส่ง strong `ifMatch` ไม่มี `W/`; อัปเดต config assert เป็น `ifMatch: strongEtag` + normalize; คงเทสต์ raw req/res และอื่น ๆ ผ่านครบ
+  - Docs: `docs/HANDOVER.md`, `README.md`, `PROGRESS.md`, `WORK_LOG.md` บันทึกสาเหตุ production, วิธี normalize weak→strong, ระบุ CAS creation + conditional overwrite ยืนยันกับ Vercel Blob จริงแล้วบางส่วนบน production (rate limit/cap/tombstone/lineage ยังไม่ครบทุกกรณี, iPhone/GitHub Actions cron ยังไม่ทดสอบ), working-tree fix นี้ยังไม่ commit/push/deploy
+* **ไฟล์ที่แก้ไข:** `lib/push.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md`
+* **สถานะ:** แก้ใน working tree แล้ว ยังไม่ commit/push/deploy; ต้องให้ Ledger push/deploy แล้ว rerun smoke (subscribe ซ้ำ/resubscribe/unsubscribe/test ไม่ busy) และทดสอบ GitHub Actions/iPhone จริง
+
+---
+
 ## 📅 2026-12-16 (iteration: Web Push Inspector FAIL fixes round 6)
 * **คำสั่ง:** Ledger แจ้ง Inspector ตรวจรับ verdict FAIL พบ blocker `parseJsonBody` ยังไม่รองรับ raw Node `IncomingMessage` (req.body undefined / getter throw → 500) + low host suffix `.push.apple.com` และ `.vercelignore` ยังไม่ตัด `.github`; แก้แบบ minimal ใน working tree ห้าม commit/push/deploy
 * **สิ่งที่ทำ:**

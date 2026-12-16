@@ -2,10 +2,10 @@
 
 ## Current Status
 - All 11 regression test suites pass via `npm run test:all` (exit 0, last verified 2026-12-16). `npm test` runs 7 core suites, including the salary UI and Web Push suites.
-- Latest working-tree round replaces the multi-blob Web Push storage with **one private Blob state file + CAS (`ifMatch` ETag)** after the third Audit review. Service Worker cache remains `salaryhub-v60`. Nothing has been committed, pushed, or deployed yet.
+- Latest working-tree fix (2026-12-16): production smoke test on Vercel Blob after Ledger pushed `bff4ffe` and deployed found that real Blob GET returns a weak ETag (`W/"<hash>"`) while If-Match conditional writes require the strong form (`"<hash>"`, weak gets 412), so every CAS write returned 503 `busy` after the first create. `lib/push.js` now normalizes ETags with `normalizeStrongEtag` (strip `W/`) before `ifMatch`; this working-tree fix is not committed/pushed/deployed yet. Service Worker cache remains `salaryhub-v60`.
+- Vercel production env vars (`VAPID_*`, `PUSH_DISPATCH_SECRET`, `BLOB_READ_WRITE_TOKEN`), private Blob store, and GitHub Actions secret `PUSH_DISPATCH_SECRET` were set by Ledger for commit `bff4ffe`; real Vercel Blob creation + conditional overwrite was exercised by production smoke (exposing the weak-ETag bug above). Rate limit/cap/tombstone/lineage semantics and GitHub Actions cron still need full production verification after redeploying this fix.
 - Payroll, expense, history, PIN, and OT answer data stay 100% local in `localStorage`. The optional Web Push backend stores everything in `salaryhub/push/state.json`: `subs` records (`endpoint`, `expirationTime`, `keys.p256dh`, `keys.auth`, `reminderTime`, `timezone`, `enabled`, `createdAt`, `updatedAt`, `lastClaimDate`), `tombstones` (`revokedAt`), `lineage` (`newHash`, `createdAt`), and `rateLimits` (`windowStart`, `count` keyed by scope + SHA-256 IP). It never receives salary/expense data, OT answers, or raw IP addresses.
-- Web Push still needs real Vercel env vars + private Blob store + GitHub Actions secret (see `README.md` and `docs/HANDOVER.md`) before it can work in production, and has not been tested against real Vercel Blob/serverless yet.
-- Manual verification on a real iPhone Safari (standalone PWA, iOS 16.4+, outside-app notification) is still NOT done.
+- Manual verification on a real iPhone Safari (standalone PWA, iOS 16.4+, outside-app notification) and a real GitHub Actions dispatch run are still NOT done.
 
 ## Completed
 ### Web Push outside-app reminders (2026-12-16, uncommitted working tree)
@@ -45,14 +45,14 @@
 - Removed the Savings Goal card/form and stale README claims.
 
 ## Recent Changes
-- `lib/push.js`: `parseJsonBody` async for raw `IncomingMessage`/throwing `req.body` getter; `.push.apple.com` suffix allowed; `sendJson` statusCode.
-- `app.js`: shared busy mutex/promise queue for enable/disable/flush; enable flushes pending opt-out before subscribe; test-click resubscribe A→B rotation; 409 conflict cleanup (subscribe B then unsubscribe A).
-- `.vercelignore`: excludes `.github`; `tests/web-push.test.js`: raw `(req,res)` HTTP server tests for all JSON endpoints and statuses, host suffix validation, ignore checks.
-- `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md`: updated for notes from Audit round 4.
+- `lib/push.js`: added `normalizeStrongEtag` (strip weak `W/`) before every `ifMatch` conditional write; real Vercel Blob GET weak `W/"<hash>"` now becomes strong `"<hash>"` for PUT (fixes production 503 `busy` loop after first create); `parseJsonBody` async for raw `IncomingMessage`/throwing `req.body` getter; `.push.apple.com` suffix allowed; `sendJson` statusCode.
+- `tests/web-push.test.js`: fake Vercel Blob now returns weak content-hash ETag from `get()` and strong ETag from `put()`, rejects weak `ifMatch` with real `BlobPreconditionFailedError`, reuses ETag for identical body; added production weak-ETag regression (sequential subscribe/update/resubscribe/test/unsubscribe all 200, conditional writes send strong `ifMatch`); raw `(req,res)` HTTP server tests, host suffix, ignore checks.
+- `.vercelignore`: excludes `.github`.
+- `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md`: updated for weak/strong ETag normalization, partial real Vercel Blob confirmation, and remaining residual risks.
 - `www/`: regenerated with `npm run build` and matches root.
 
 ## Next
-- Set Vercel env vars: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `PUSH_DISPATCH_SECRET`, `BLOB_READ_WRITE_TOKEN` (private Blob store), then add the same `PUSH_DISPATCH_SECRET` as a GitHub Actions repository secret.
-- Commit/push only after owner approval; verify deployment routes (`GET /api/push/public-key`, subscribe/test/resubscribe/unsubscribe with real Blob conditional writes), run the dispatch workflow manually once, then verify iPhone 16.4+ standalone push opt-in/test/disable and the existing in-app OT prompt.
+- Ledger redeploys this working-tree weak-ETag fix to production and reruns smoke: subscribe A first 200 → repeat subscribe 200 (not 503 busy) → resubscribe/unsubscribe/test 200/404/502 as appropriate; then verify rate limit/cap/tombstone/lineage paths on real Blob.
+- Run `.github/workflows/push-dispatch.yml` manually once and verify `POST /api/push/dispatch` counts on production; then test iPhone iOS 16.4+ standalone push opt-in/test/disable and existing in-app OT prompt.
 - Manual verification on iPhone Safari for the salary tab mobile cards (dark/light) is still NOT done.
 - Future roadmap: Excel/CSV export, cloud sync, shift management, advanced tax planning (see `docs/HANDOVER.md`).

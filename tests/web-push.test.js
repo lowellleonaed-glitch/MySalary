@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -92,21 +93,43 @@ function stateFromRecords(...records) {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Fake @vercel/blob SDK matching the real 2.9.0 surface used by lib/push.js:
-// get() returns null on missing, otherwise { statusCode, stream, headers, blob: { etag, ... } };
-// put() supports ifMatch/allowOverwrite/addRandomSuffix and throws real SDK error classes;
-// del() throws real BlobNotFoundError when missing.
+// Fake @vercel/blob SDK matching the real 2.9.0 surface + production observations used by lib/push.js:
+// get() returns null on missing, otherwise { statusCode, stream, headers, blob: { etag, ... } } where the ETag is
+//   the WEAK content-hash form W/"<sha256(body)>" (both headers.etag and blob.etag);
+// put() returns a STRONG ETag "<sha256(body)>", accepts ifMatch only in strong form (weak W/... throws the real
+//   BlobPreconditionFailedError like Vercel Blob's 412), supports allowOverwrite/addRandomSuffix and throws real SDK
+//   error classes; del() throws real BlobNotFoundError when missing.
+function strongEtagForBody(body) {
+    return `"${crypto.createHash('sha256').update(String(body)).digest('hex')}"`;
+}
+
+function weakEtagForStrong(strongEtag) {
+    return `W/${String(strongEtag).replace(/^W\//i, '')}`;
+}
+
+function isWeakEtag(value) {
+    return /^W\//i.test(String(value || ''));
+}
+
 function createFakeSdkBlob() {
-    let etagSeq = 0;
     const files = new Map();
     const calls = { get: [], put: [], del: [] };
     const hooks = {};
-    const nextEtag = () => `"fake-etag-${++etagSeq}"`;
+
+    function makeFile(body, etag) {
+        const text = String(body);
+        return {
+            body: text,
+            etag: etag ? String(etag).replace(/^W\//i, '') : strongEtagForBody(text),
+            access: 'private',
+            contentType: 'application/json'
+        };
+    }
 
     function seedRaw(body, etag) {
-        const finalEtag = etag || nextEtag();
-        files.set(push.STATE_BLOB_PATH, { body: String(body), etag: finalEtag, access: 'private', contentType: 'application/json' });
-        return finalEtag;
+        const file = makeFile(body, etag);
+        files.set(push.STATE_BLOB_PATH, file);
+        return file.etag;
     }
 
     const api = {
@@ -116,10 +139,11 @@ function createFakeSdkBlob() {
             const file = files.get(pathname);
             let result = null;
             if (file) {
+                const weakEtag = weakEtagForStrong(file.etag);
                 result = {
                     statusCode: 200,
                     stream: new Response(file.body).body,
-                    headers: new Headers({ etag: file.etag, 'content-type': file.contentType }),
+                    headers: new Headers({ etag: weakEtag, 'content-type': file.contentType }),
                     blob: {
                         url: `https://fake.private.blob.vercel-storage.com/${pathname}`,
                         downloadUrl: `https://fake.private.blob.vercel-storage.com/${pathname}?download=1`,
@@ -129,7 +153,7 @@ function createFakeSdkBlob() {
                         cacheControl: 'private, max-age=0',
                         size: file.body.length,
                         uploadedAt: new Date('2026-12-16T00:00:00.000Z'),
-                        etag: file.etag
+                        etag: weakEtag
                     }
                 };
             }
@@ -152,13 +176,14 @@ function createFakeSdkBlob() {
                 if (options.allowOverwrite === false) {
                     throw new vercelBlob.BlobError('ifMatch and allowOverwrite: false are contradictory. ifMatch is used for conditional overwrites, which requires allowOverwrite to be true.');
                 }
-                if (!existing || existing.etag !== options.ifMatch) {
+                // Real Vercel Blob: If-Match requires a strong ETag; weak W/"..." yields 412 precondition_failed.
+                if (isWeakEtag(options.ifMatch) || !existing || existing.etag !== options.ifMatch) {
                     throw new vercelBlob.BlobPreconditionFailedError();
                 }
             } else if (existing && options.allowOverwrite !== true) {
                 throw new vercelBlob.BlobError('Vercel Blob: This blob already exists, use allowOverwrite: true to overwrite it.');
             }
-            const etag = nextEtag();
+            const etag = strongEtagForBody(text);
             files.set(pathname, {
                 body: text,
                 etag,
@@ -182,8 +207,10 @@ function createFakeSdkBlob() {
             }
             const existing = files.get(pathname);
             if (!existing) throw new vercelBlob.BlobNotFoundError();
-            if (options.ifMatch !== undefined && existing.etag !== options.ifMatch) {
-                throw new vercelBlob.BlobPreconditionFailedError();
+            if (options.ifMatch !== undefined) {
+                if (isWeakEtag(options.ifMatch) || existing.etag !== options.ifMatch) {
+                    throw new vercelBlob.BlobPreconditionFailedError();
+                }
             }
             files.delete(pathname);
         }
@@ -209,6 +236,10 @@ function createFakeSdkBlob() {
         getEtag() {
             const file = files.get(push.STATE_BLOB_PATH);
             return file ? file.etag : null;
+        },
+        getWeakEtag() {
+            const file = files.get(push.STATE_BLOB_PATH);
+            return file ? weakEtagForStrong(file.etag) : null;
         },
         stateWrites() {
             return calls.put.filter((call) => call.pathname === push.STATE_BLOB_PATH);
@@ -646,6 +677,7 @@ async function runMain() {
         }, { nowMs: NOW.getTime() });
         const put2 = fake.stateWrites()[1];
         assert.equal(put2.options.ifMatch, etag1);
+        assert.equal(/^W\//i.test(put2.options.ifMatch), false, 'ifMatch must be sent as strong ETag, not weak W/ form');
         assert.equal(put2.options.allowOverwrite, true);
         assert.notEqual(fake.getEtag(), etag1);
         assert.equal(fake.readState().subs[push.hashEndpoint(ENDPOINT_A)].reminderTime, '18:00');
@@ -785,6 +817,97 @@ async function runMain() {
             assert.equal(fakeBad.readRaw(), bad, 'corrupt state must not be overwritten');
         }
         console.log('OK single-state read/write/CAS: real SDK shapes/etag source, fail-closed missing etag/corrupt, ifMatch retry, already-exists race, bounded conflict 503 verified');
+    }
+
+    // ------------------------------------------------------------------
+    // 3b. Production weak-ETag regression (Vercel Blob GET W/"hash" vs PUT ifMatch strong "hash")
+    // ------------------------------------------------------------------
+    {
+        const fake = makeFake();
+        const weakFake = makeFake();
+        weakFake.seedState(fullState());
+        const weak0 = weakFake.getWeakEtag();
+        const strong0 = weakFake.getEtag();
+        assert.match(weak0, /^W\/".+"$/, 'real Vercel Blob GET ETag is weak W/"<hash>"');
+        assert.equal(/^W\//i.test(strong0), false, 'real Vercel Blob PUT ETag is strong "<hash>"');
+        const rawGet = await weakFake.api.get(push.STATE_BLOB_PATH, { access: 'private', useCache: false, token: VAPID_ENV.BLOB_READ_WRITE_TOKEN });
+        assert.equal(rawGet.blob.etag, weak0, 'SDK puts the weak GET ETag in result.blob.etag');
+        assert.equal(rawGet.headers.get('etag'), weak0, 'GET header ETag is weak too');
+        const readWeak = await push.readState(weakFake.api, VAPID_ENV.BLOB_READ_WRITE_TOKEN);
+        assert.equal(readWeak.etag, weak0);
+        assert.equal(push.normalizeStrongEtag(weak0), strong0, 'normalizeStrongEtag strips leading W/');
+        assert.equal(push.normalizeStrongEtag('"already-strong"'), '"already-strong"');
+        assert.equal(push.normalizeStrongEtag('w/"lower"'), '"lower"');
+
+        // Fake matches production: raw weak ifMatch is rejected 412; strong same body succeeds with identical content-hash ETag.
+        const body0 = weakFake.readRaw();
+        await assert.rejects(
+            () => weakFake.api.put(push.STATE_BLOB_PATH, body0, {
+                access: 'private', allowOverwrite: true, ifMatch: weak0, addRandomSuffix: false,
+                contentType: 'application/json', token: VAPID_ENV.BLOB_READ_WRITE_TOKEN
+            }),
+            (err) => err && err.constructor && err.constructor.name === 'BlobPreconditionFailedError'
+        );
+        const sameBodyPut = await weakFake.api.put(push.STATE_BLOB_PATH, body0, {
+            access: 'private', allowOverwrite: true, ifMatch: strong0, addRandomSuffix: false,
+            contentType: 'application/json', token: VAPID_ENV.BLOB_READ_WRITE_TOKEN
+        });
+        assert.equal(sameBodyPut.etag, strong0, 'content-hash ETag is unchanged for identical body');
+
+        // Real production flow: create state once, then every later write (update/subscribe/resubscribe/test/unsubscribe) is 200, never 503 busy.
+        const handlerOptsEarly = handlerArgs(fake, { now: () => new Date('2026-12-16T09:00:00.000Z') });
+        const subscribeHandler = push.createSubscribeHandler(handlerOptsEarly);
+        const s1 = await invoke(subscribeHandler, { body: makeSubscribeBody(ENDPOINT_A) });
+        assert.equal(s1.status, 200, 'first subscribe creates state with allowOverwrite:false');
+        assert.equal(fake.stateWrites()[0].options.ifMatch, undefined, 'create uses allowOverwrite:false, no ifMatch');
+        assert.equal(fake.stateWrites()[0].options.allowOverwrite, false);
+        assert.equal(/^W\//i.test(String(fake.stateWrites()[1].options.ifMatch)), false);
+        assert.match(fake.stateWrites()[1].options.ifMatch, /^".*"$/, 'record write after rate-limit create uses strong ifMatch');
+        const weakAfterCreate = fake.getWeakEtag();
+        assert.match(weakAfterCreate, /^W\/".+"$/);
+        const beforeS2 = fake.stateWrites().length;
+        const s2 = await invoke(subscribeHandler, {
+            body: makeSubscribeBody(ENDPOINT_A, { reminderTime: '17:30', timezone: 'Asia/Bangkok' })
+        });
+        assert.equal(s2.status, 200, 'second subscribe must normalize weak GET ETag to strong ifMatch and succeed (not 503 busy)');
+        assert.deepEqual(s2.json, { ok: true });
+        const s2Writes = fake.stateWrites().slice(beforeS2);
+        assert.ok(s2Writes.length >= 2, 'second subscribe performs conditional rate-limit and record writes');
+        assert.equal(s2Writes[0].options.ifMatch, push.normalizeStrongEtag(weakAfterCreate));
+        for (const write of s2Writes) {
+            assert.equal(/^W\//i.test(write.options.ifMatch), false, 'ifMatch sent to put is strong');
+            assert.match(write.options.ifMatch, /^".*"$/);
+        }
+
+        const s3 = await invoke(subscribeHandler, { body: makeSubscribeBody(ENDPOINT_A) });
+        assert.equal(s3.status, 200, 'third subscribe updates existing state via conditional write');
+        const resub = await invoke(push.createResubscribeHandler(handlerArgs(fake, { now: () => NOW })), {
+            body: { oldEndpoint: ENDPOINT_A, subscription: makeSubscription(ENDPOINT_B) }
+        });
+        assert.equal(resub.status, 200, 'resubscribe after existing state must be 200');
+        const webpush = makeWebpush();
+        const testRes = await invoke(push.createTestNotificationHandler(handlerArgs(fake, { webpush })), {
+            body: { endpoint: ENDPOINT_B }
+        });
+        assert.equal(testRes.status, 200, 'test after existing state writes rate-limit CAS and returns 200');
+        assert.deepEqual(testRes.json, { ok: true, sent: 1 });
+        assert.equal(webpush.calls.length, 1);
+        assert.equal(webpush.calls[0].subscription.endpoint, ENDPOINT_B);
+        const unsub = await invoke(push.createUnsubscribeHandler(handlerArgs(fake)), {
+            body: { endpoint: ENDPOINT_B }
+        });
+        assert.equal(unsub.status, 200, 'unsubscribe after existing state must be 200');
+        assert.equal(fake.readState().subs[push.hashEndpoint(ENDPOINT_B)], undefined);
+        assert.ok(fake.readState().tombstones[push.hashEndpoint(ENDPOINT_B)]);
+
+        const laterWrites = fake.stateWrites().slice(1);
+        assert.ok(laterWrites.length >= 5, 'sequential flow performs several conditional overwrites');
+        for (const write of laterWrites) {
+            assert.equal(/^W\//i.test(String(write.options.ifMatch)), false, 'every overwrite ifMatch is strong (no W/ prefix)');
+            assert.match(write.options.ifMatch, /^".*"$/);
+            assert.equal(write.options.allowOverwrite, true);
+        }
+        console.log('OK production weak-ETag regression: fake GET weak W/"hash" / PUT strong "hash", weak ifMatch 412, normalized strong writes, sequential subscribe/update/resubscribe/test/unsubscribe all 200 (no 503 busy) verified');
     }
 
     // ------------------------------------------------------------------
@@ -3648,7 +3771,9 @@ async function runMain() {
         assert.equal(/salaryhub\/push\/(subs|claims|locks|tombstones|ratelimit)\//.test(libCode), false, 'no per-record/claim/lock/tombstone/ratelimit blobs');
         assert.equal(/createClaim|tryAcquireLock|getTombstone|cleanupOldClaims|listAllClaims/.test(libCode), false, 'old multi-blob lock/claim helpers must be gone');
         assert.match(libCode, /result\.blob/, 'ETag must be read from result.blob.etag');
-        assert.match(libCode, /ifMatch:\s*etag/, 'state overwrites must use ifMatch ETag CAS');
+        assert.match(libCode, /ifMatch:\s*strongEtag/, 'state overwrites must use strong ifMatch ETag CAS');
+        assert.match(libCode, /normalizeStrongEtag/, 'weak Vercel Blob GET ETags must be normalized to strong before ifMatch');
+        assert.match(libCode, /replace\(\/\^W\\\/\/i,\s*''\)/, 'weak ETag W/ prefix must be stripped');
         assert.match(libCode, /allowOverwrite:\s*false/);
         assert.match(libCode, /allowOverwrite:\s*true/);
         assert.equal(libCode.includes('lastNotifiedDate'), false, 'records must not store lastNotifiedDate');
