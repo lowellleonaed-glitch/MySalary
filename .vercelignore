@@ -1,6 +1,7 @@
 # Development, tooling and non-runtime files excluded from Vercel uploads
 .git
 .gitignore
+.github
 .vercel
 .env*
 node_modules
@@ -27,4 +28,3 @@ TASK.md
 PROJECT.md
 README.md
 capacitor.config.json
-package-lock.json

@@ -1,0 +1,30 @@
+name: SalaryHub push dispatch
+
+# Vercel Hobby cron jobs run at most once per day (and can be delayed by up to
+# an hour), so they cannot schedule 15-minute Web Push checks. GitHub Actions
+# scheduled workflows can be delayed too and are disabled after 60 days without
+# repository activity, but workflow_dispatch can always trigger a run manually.
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: push-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger SalaryHub push dispatch
+        env:
+          PUSH_DISPATCH_SECRET: ${{ secrets.PUSH_DISPATCH_SECRET }}
+        run: |
+          curl -sS --fail-with-body --max-time 45 -X POST \
+            -H "Authorization: Bearer $PUSH_DISPATCH_SECRET" \
+            https://mysalary-hazel.vercel.app/api/push/dispatch

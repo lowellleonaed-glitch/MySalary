@@ -12,8 +12,9 @@
 - 🛡️ **คำนวณประกันสังคม & ภาษี ภ.ง.ด.91:** ตัดประกันสังคมตามเพดาน และประมาณการภาษีเงินได้บุคคลธรรมดาแบบขั้นบันได (Progressive Tax)
 - 📊 **บันทึกรายจ่าย & กราฟสรุปรายรับ-รายจ่าย (Expense Tracker):** แยกหมวดหมู่ค่าใช้จ่าย พร้อมกราฟวงกลมสัดส่วนรายจ่ายและกราฟแท่งเปรียบเทียบรายรับ-รายจ่าย-คงเหลือสุทธิ
 - 📱 **PWA & Offline Ready:** ติดตั้งลงบนมือถือแบบ App ได้ และใช้งานได้โดยไม่ต้องต่อเน็ต
+- 🔔 **แจ้งเตือนนอกแอป (Web Push):** เมื่อผู้ใช้เปิดใช้และอนุญาต ระบบจะแจ้งเตือนให้บันทึกโอทีตามเวลาที่ตั้งไว้แม้ไม่ได้เปิดแอป (ต้องมีอินเทอร์เน็ต; iPhone/iPad ต้องใช้ iOS 16.4 ขึ้นไปและติดตั้งแอปที่หน้าจอโฮมก่อน)
 - 🔒 **PIN Lock Screen:** ล็อกหน้าจอด้วยรหัส PIN (SHA-256) และระบบ Auto-Lock ป้องกันผู้อื่นแอบดูข้อมูลเงินเดือน
-- 💾 **Privacy-First:** ข้อมูลทั้งหมดเก็บใน `localStorage` ของเครื่องผู้ใช้ ไม่มีการส่งข้อมูลขึ้น Cloud ภายนอก
+- 💾 **Privacy-First:** ข้อมูลเงินเดือน รายรับ-รายจ่าย ประวัติ และคำตอบ OT ทั้งหมดเก็บใน `localStorage` ของเครื่องผู้ใช้เท่านั้น หากเลือกเปิด Web Push ระบบจะส่งเฉพาะข้อมูลการสมัครรับแจ้งเตือน (push endpoint และ keys), เวลาแจ้งเตือน, timezone และสถานะเปิด/ปิด ไปยังเซิร์ฟเวอร์ Vercel เท่านั้น ไม่ส่งข้อมูลเงินเดือนหรือรายจ่าย
 
 ---
 
@@ -33,9 +34,22 @@ npm start
 
 ### คำสั่งสำหรับรันการทดสอบ (Automated Tests):
 ```bash
-npm test          # ชุดหลัก 6 ชุด
-npm run test:all  # ครบทั้ง 10 ชุด (รวม regression เฉพาะทาง)
+npm test          # ชุดหลัก 7 ชุด
+npm run test:all  # ครบทั้ง 11 ชุด (รวม regression เฉพาะทาง)
 ```
+
+### การตั้งค่า Web Push นอกแอป (ไม่บังคับ สำหรับ Vercel):
+1. สร้าง VAPID keys ด้วย `npx web-push generate-vapid-keys` แล้วเก็บ private key ไว้เป็นความลับ (ห้ามใส่ใน repo)
+2. สร้าง Vercel Blob store แบบ private และผูกกับโปรเจกต์ `mysalary` เพื่อให้ได้ `BLOB_READ_WRITE_TOKEN`
+3. ตั้ง Environment Variables บน Vercel (Production): `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` (เช่น `mailto:you@example.com`), `PUSH_DISPATCH_SECRET` (สุ่มยาว), `BLOB_READ_WRITE_TOKEN`
+4. Deploy แล้วตรวจว่า `GET https://mysalary-hazel.vercel.app/api/push/public-key` ตอบ 200 พร้อม public key
+5. เพิ่ม GitHub Actions secret `PUSH_DISPATCH_SECRET` ค่าเดียวกับ Vercel (Settings → Secrets and variables → Actions) เพื่อให้ `.github/workflows/push-dispatch.yml` เรียก `POST /api/push/dispatch` ทุก 15 นาทีได้ (workflow ส่ง secret ผ่าน env, ตั้ง `permissions: {}`, `concurrency` ไม่ยกเลิกงานที่กำลังรัน, `curl --max-time 45`, Vercel function `maxDuration: 30`; Vercel Hobby cron รันราย 15 นาทีไม่ได้ และ GitHub cron อาจคลาดเคลื่อน/ถูกปิดถ้า repo ไม่มีกิจกรรม 60 วัน แต่สั่ง Run workflow เองได้)
+6. ทดสอบบนมือถือ: iPhone/iPad ใช้ iOS 16.4+ เปิด Safari → แชร์ → เพิ่มไปที่หน้าจอโฮม → เปิดแอปจากไอคอน → ตั้งค่า → การแจ้งเตือน → เปิด "แจ้งเตือนนอกแอป (Push)" แล้วกด "ทดสอบแจ้งเตือนนอกแอป" (ต้องมีอินเทอร์เน็ต)
+7. ข้อมูลที่เก็บบน Vercel Blob แบบ private ไฟล์เดียว `salaryhub/push/state.json` (`{ version: 1, subs: { <sha256(endpoint)>: record }, tombstones: { <hash>: revokedAtISO }, lineage: { <oldHash>: { newHash, createdAt } }, rateLimits: { "<scope>:<sha256(ip)>": { windowStart, count } } }` โดย record เก็บ `endpoint`, `expirationTime`, `keys.p256dh`, `keys.auth`, `reminderTime`, `timezone`, `enabled`, `createdAt`, `updatedAt`, `lastClaimDate` — ไม่มีข้อมูลเงินเดือน/รายจ่าย/คำตอบ OT และไม่เก็บ raw IP (ไม่มีไฟล์ claim marker/lock/tombstone/ratelimit แยกอีก)
+8. Single-state CAS: อ่าน state ด้วย `blob.get` แล้วเอา ETag จาก `result.blob.etag` (fallback `result.headers.get('etag')`); ถ้ามี blob แต่ ETag ว่างหรือ state เสียจะ fail closed (ไม่เขียนทับ), ถ้าไม่มี blob (get คืน null หรือ `BlobNotFoundError`) ถือเป็น state ว่างแล้วสร้างด้วย `allowOverwrite: false`; การเขียน state เดิมใช้ `ifMatch: etag` + `allowOverwrite: true` เสมอ, ถ้าเจอ `BlobPreconditionFailedError`/already-exists จะอ่านใหม่แล้วลองใหม่ไม่เกิน 5 ครั้งด้วย backoff+jitter สั้น ๆ (ครบแล้วตอบ 503 `busy`), ทุก request ที่ mutate จะ prune tombstone/lineage เกิน 7 วันและ rate limit เกิน 2 รอบทิ้งใน state เดียวกัน
+9. Rate limit / cap / opt-out: rate limit 10 ครั้ง/นาที/IP ต่อ scope (`subscribe`, `resubscribe`, `unsubscribe`, `test`) เพิ่ม count ใน `state.rateLimits["<scope>:<sha256(ip)>"]` ผ่าน CAS เดียวกัน (ใช้ร่วมทุก instance, เกินตอบ 429 + `Retry-After`, store error ตอบ 503); cap 500 นับจาก `subs` ใน state นั้นเมื่อ subscribe record ใหม่: ถ้าเต็มจะ prune record ที่ `updatedAt` เกิน 180 วันพร้อม tombstone/lineage ที่เกี่ยวข้องก่อน ถ้ายังเต็มตอบ 429 `limit_reached`; unsubscribe และ resubscribe ใช้ `lineage` (oldHash → newHash) + `tombstones` ใน state เดียวกัน: unsubscribe(old) ลบ record ของ old และ descendants ทั้งหมดตาม lineage + ตั้ง tombstone ทุกตัว (ถ้าไม่มี record เลยไม่เขียนอะไร ตอบ 200 idempotent), resubscribe ถ้า new ถูก tombstone ตอบ 410, ถ้า old หาย/disabled ตอบ 404 (มี tombstone เป็น 410), ถ้า new มี record อยู่แล้วตอบ 409, สำเร็จแล้วย้าย record ไป new + ตั้ง lineage/tombstone ของ old; direct subscribe ล้าง tombstone/lineage ของ endpoint ตัวเอง; validation อนุญาตเฉพาะ host push service จริง (`fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com`, subdomain ใต้ `.push.apple.com` แบบมีขอบเขตจุด, subdomain ใต้ `.notify.windows.com`); POST JSON อ่าน raw Node `IncomingMessage` แบบ async จำกัด 8192 bytes (req.body getter throw/stream aborted/error/body เกิน → 400 `invalid_body` ไม่ค้างหรือ 500) และ `.vercelignore` ตัด `.github` ไม่ให้ workflow ถูกเสิร์ฟ; client เก็บ pending opt-out outbox ใน `salary_hub_push_pending_unsubs` แล้ว retry ตอน init/online/visibilitychange แม้ Push ถูกปิด; enable/disable/flush ใช้ busy mutex เดียวกัน: ถ้ามี pending opt-out อยู่ enable จะส่ง unsubscribe endpoint เดิมให้จบก่อนแล้วจึง subscribe endpoint ใหม่ (ถ้า flush ล้มจะไม่ subscribe ใหม่และคงสถานะรอซิงก์การปิด); ถ้า browser subscription เปลี่ยน endpoint (stored A → browser B) ตอน reconcile/sync/ทดสอบ client จะเรียก `/api/push/resubscribe` (`{ oldEndpoint: A, subscription }`) ก่อนแล้วจึงบันทึก B (404/410 fallback `/api/push/subscribe` โดย 410 unsubscribe A เก่าก่อน; 409 ให้ subscribe B เพื่อเคลียร์ lineage เข้า B ก่อนแล้ว unsubscribe A เก่าแบบ best-effort; 5xx/network ไม่สร้าง B และคง pending), ถ้า SW message บันทึก endpoint ใหม่ลง localStorage ไม่สำเร็จจะตั้ง pending + แจ้งเตือนผู้ใช้ว่าเปิดแอปใหม่อาจเห็นสถานะเก่า; `sendJson` ตั้ง HTTP `res.statusCode` จริงทั้ง Express-style และ raw Node `http.ServerResponse`
+10. การกันส่งซ้ำเป็นแบบ at-most-once: dispatch อ่าน state ครั้งเดียว หา record ที่ถึงเวลาและ `lastClaimDate !== วันนี้ตาม timezone` แล้ว claim แบบ atomic ด้วย `mutateState` (อ่าน state ใหม่ + ตรวจ tombstone/record/เวลา/ยังไม่ถูก claim + ตั้ง `lastClaimDate = วันนี้` + เขียนด้วย `ifMatch`) ก่อนส่ง; ถ้า claim ไม่สำเร็จหรือ conflict จะไม่ส่ง, ถ้าส่งล้มเหลวหลัง claim จะข้ามถึงวันถัดไป (อาจพลาดวันนั้นแต่ไม่ส่งซ้ำ), subscribe/resubscribe ที่ถึงเวลาอยู่แล้วจะตั้ง `lastClaimDate` วันนี้กันส่งย้อนหลัง, 404/410 ลบ record ออกจาก state (ไม่ตั้ง tombstone); dispatch ใช้ budget เป้าหมาย 20 วินาทีโดยเช็กเวลาเหลือก่อน claim/send/delete และ clamp send timeout เป็น `min(5000, เวลาเหลือ)` (ไม่พอจะหยุดโดยไม่ claim/revert claim ก่อนส่ง และคืน `remaining`), retry CAS ของ `mutateState` มี backoff+jitter สั้น ๆ
+11. ข้อจำกัด/residual risks: shared CAS + rate limit พึ่ง conditional write (`ifMatch`) ของ Vercel Blob ซึ่งยังไม่ทดสอบกับ Blob จริงและไม่ใช่ WAF (แนะนำ Vercel Firewall/WAF สำหรับกันโจมตีจริง), cap 500 ยังถูกถมได้ด้วยหลาย IP ถ้าไม่มี WAF/Turnstile, push ที่ส่งค้างอยู่ก่อน opt-out อาจถึงเครื่องได้ครั้งหนึ่ง, ต้องมีอินเทอร์เน็ต, GitHub Actions cron อาจช้า/ถูกปิดหลัง 60 วัน และยังไม่ได้ทดสอบบน iPhone จริง
 
 ---
 
@@ -46,9 +60,12 @@ npm run test:all  # ครบทั้ง 10 ชุด (รวม regression เ
 ├── index.html                   # โครงสร้างหน้าเว็บหลัก (Tabs, Modals, PIN Overlay)
 ├── app.js                       # Logic หลักของระบบ (State, Payroll, Calendar, Storage)
 ├── style.css                    # สไตล์ดีไซน์ (Glassmorphism, Dark/Light Mode, Mobile Responsive)
-├── sw.js                        # Service Worker รองรับ Offline PWA
+├── sw.js                        # Service Worker (salaryhub-v60) รองรับ Offline PWA + Web Push/Notification Click/pushsubscriptionchange
+├── api/push/                    # Vercel Serverless Functions: public-key, subscribe, unsubscribe, resubscribe, test, dispatch
+├── lib/push.js                  # Validation, private Blob store และ handler logic ของ Web Push
+├── .github/workflows/           # GitHub Actions scheduler (push-dispatch.yml ทุก 15 นาที)
 ├── manifest.json                # PWA App Configuration
-├── package.json                 # คำสั่ง scripts สำหรับ dev & test
+├── package.json                 # คำสั่ง scripts และ dependencies (web-push, @vercel/blob) สำหรับ dev & test
 ├── icons/                       # ไอคอนและ Launch screens
 ├── scripts/                     # สคริปต์เสริมสำหรับ build www และเจนเนอเรตไอคอน
 ├── www/                         # เอาต์พุต Capacitor ที่ build จาก root ด้วย npm run build

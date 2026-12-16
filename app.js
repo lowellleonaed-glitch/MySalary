@@ -86,6 +86,7 @@ let state = {
     pinConfig: { ...DEFAULT_PIN_CONFIG },
     otPromptConfig: { ...DEFAULT_OT_PROMPT_CONFIG },
     otPromptSnoozeUntil: 0,
+    pushState: { enabled: false, endpoint: null },
     isLocked: false,
     lastBackgroundTime: 0
 };
@@ -243,7 +244,17 @@ const STORAGE_KEYS = {
     monthlyData: 'salary_hub_monthly_data',
     pin: 'salary_hub_pin_config',
     otPromptConfig: 'salary_hub_ot_prompt_config',
-    otPromptLog: 'salary_hub_ot_prompt_log'
+    otPromptLog: 'salary_hub_ot_prompt_log',
+    pushState: 'salary_hub_push_state',
+    pushPendingUnsubs: 'salary_hub_push_pending_unsubs'
+};
+
+const PUSH_API = {
+    publicKey: '/api/push/public-key',
+    subscribe: '/api/push/subscribe',
+    unsubscribe: '/api/push/unsubscribe',
+    test: '/api/push/test',
+    resubscribe: '/api/push/resubscribe'
 };
 
 function cloneInputs(inputs = DEFAULT_INPUTS) {
@@ -371,6 +382,15 @@ function loadDataFromLocalStorage() {
         if (storedOtPrompt && typeof storedOtPrompt === 'object') {
             state.otPromptConfig = { ...DEFAULT_OT_PROMPT_CONFIG, ...storedOtPrompt };
         }
+
+        const storedPushState = parseStoredJson(localStorage.getItem(STORAGE_KEYS.pushState), null);
+        if (storedPushState && typeof storedPushState === 'object') {
+            state.pushState = {
+                enabled: !!storedPushState.enabled,
+                endpoint: typeof storedPushState.endpoint === 'string' && storedPushState.endpoint ? storedPushState.endpoint : null
+            };
+        }
+        loadPushPendingUnsubs();
 
         populateMonthSelector(state.currentMonth);
         applyMonthData(state.currentMonth, legacyExpenses);
@@ -3656,6 +3676,899 @@ function syncOtPromptSettingsUI() {
             todayStatusText.innerHTML = '<span style="color: #ff9f0a; font-weight: 500;">⏳ ยังไม่ได้ตอบวันนี้</span>';
         }
     }
+
+    syncPushSettingsUI();
+}
+
+// 14.1 Web Push (outside-app OT reminders)
+function base64UrlToUint8Array(base64String) {
+    const normalized = String(base64String || '').replace(/-/g, '+').replace(/_/g, '/');
+    const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
+    const rawData = atob(padded);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; i++) {
+        outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+}
+
+function getPushSupportInfo(nav, win) {
+    const navObj = nav || (typeof navigator !== 'undefined' ? navigator : null);
+    const winObj = win || (typeof window !== 'undefined' ? window : null);
+    const notificationObj = (typeof Notification !== 'undefined' && Notification) || (winObj && winObj.Notification) || null;
+    const pushManagerObj = (typeof PushManager !== 'undefined' && PushManager) || (winObj && winObj.PushManager) || null;
+    const hasNotification = !!notificationObj;
+    const hasPushManager = !!pushManagerObj;
+    const hasServiceWorker = !!(navObj && 'serviceWorker' in navObj);
+    const userAgent = (navObj && navObj.userAgent) || '';
+    const isIOS = /iPad|iPhone|iPod/.test(userAgent) || !!(navObj && navObj.platform === 'MacIntel' && navObj.maxTouchPoints > 1);
+    const standalone = !!(
+        (navObj && navObj.standalone === true) ||
+        (winObj && winObj.navigator && winObj.navigator.standalone === true) ||
+        (winObj && typeof winObj.matchMedia === 'function' && winObj.matchMedia('(display-mode: standalone)').matches)
+    );
+    const permission = hasNotification && typeof notificationObj.permission === 'string' ? notificationObj.permission : 'default';
+    let reason = '';
+    if (isIOS && !standalone) reason = 'ios_install_required';
+    else if (!hasNotification || !hasPushManager || !hasServiceWorker) reason = 'unsupported';
+    else if (permission === 'denied') reason = 'denied';
+    return {
+        supported: hasNotification && hasPushManager && hasServiceWorker,
+        hasNotification,
+        hasPushManager,
+        hasServiceWorker,
+        isIOS,
+        standalone,
+        permission,
+        canEnable: !reason,
+        reason
+    };
+}
+
+function buildPushSubscriptionPayload(subscription, reminderTime, timezone) {
+    const data = subscription && typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription;
+    if (!data || typeof data !== 'object') throw new Error('Invalid push subscription');
+    const resolvedReminderTime = reminderTime || (state.otPromptConfig && state.otPromptConfig.time) || '17:00';
+    const resolvedTimezone = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return {
+        subscription: {
+            endpoint: data.endpoint,
+            expirationTime: data.expirationTime === undefined ? null : data.expirationTime,
+            keys: {
+                p256dh: data.keys && data.keys.p256dh,
+                auth: data.keys && data.keys.auth
+            }
+        },
+        reminderTime: resolvedReminderTime,
+        timezone: resolvedTimezone,
+        enabled: true
+    };
+}
+
+let pushActionBusy = false;
+let pushSyncPending = false;
+let pushActionSeq = 0;
+let pushPendingUnsubs = [];
+let pushPendingFlushBusy = false;
+
+const PUSH_FETCH_TIMEOUT_MS = 8000;
+const PUSH_SW_READY_TIMEOUT_MS = 5000;
+const PUSH_BROWSER_CLEANUP_TIMEOUT_MS = 1500;
+const PUSH_PENDING_UNSUBS_MAX = 20;
+
+function isPushEnabledLocally() {
+    return !!(state.pushState && state.pushState.enabled);
+}
+
+function savePushLocalState(nextState) {
+    state.pushState = {
+        enabled: !!(nextState && nextState.enabled),
+        endpoint: nextState && typeof nextState.endpoint === 'string' && nextState.endpoint ? nextState.endpoint : null
+    };
+    try {
+        localStorage.setItem(STORAGE_KEYS.pushState, JSON.stringify(state.pushState));
+        return true;
+    } catch (e) {
+        console.error('Error saving push state', e);
+        return false;
+    }
+}
+
+function normalizePendingPushEndpoint(endpoint) {
+    return typeof endpoint === 'string' && endpoint.length > 0 && endpoint.length <= 2048 ? endpoint : null;
+}
+
+function loadPushPendingUnsubs() {
+    pushPendingUnsubs = [];
+    try {
+        const raw = parseStoredJson(localStorage.getItem(STORAGE_KEYS.pushPendingUnsubs), null);
+        if (Array.isArray(raw)) {
+            const seen = new Set();
+            for (const item of raw) {
+                const endpoint = normalizePendingPushEndpoint(item);
+                if (endpoint && !seen.has(endpoint) && pushPendingUnsubs.length < PUSH_PENDING_UNSUBS_MAX) {
+                    seen.add(endpoint);
+                    pushPendingUnsubs.push(endpoint);
+                }
+            }
+        }
+    } catch (e) {
+        pushPendingUnsubs = [];
+    }
+    return pushPendingUnsubs.slice();
+}
+
+function persistPushPendingUnsubs() {
+    try {
+        if (pushPendingUnsubs.length === 0) {
+            localStorage.removeItem(STORAGE_KEYS.pushPendingUnsubs);
+        } else {
+            localStorage.setItem(STORAGE_KEYS.pushPendingUnsubs, JSON.stringify(pushPendingUnsubs));
+        }
+        return true;
+    } catch (e) {
+        console.error('Error saving push pending unsubs', e);
+        return false;
+    }
+}
+
+function addPendingPushUnsubs(endpoints) {
+    let changed = false;
+    for (const raw of endpoints || []) {
+        const endpoint = normalizePendingPushEndpoint(raw);
+        if (!endpoint) continue;
+        if (pushPendingUnsubs.includes(endpoint)) continue;
+        if (pushPendingUnsubs.length >= PUSH_PENDING_UNSUBS_MAX) break;
+        pushPendingUnsubs.push(endpoint);
+        changed = true;
+    }
+    if (!changed) return true;
+    return persistPushPendingUnsubs();
+}
+
+function removePendingPushUnsubs(endpoints) {
+    const removeSet = new Set();
+    for (const raw of endpoints || []) {
+        const endpoint = normalizePendingPushEndpoint(raw);
+        if (endpoint) removeSet.add(endpoint);
+    }
+    if (removeSet.size === 0) return true;
+    const before = pushPendingUnsubs.length;
+    pushPendingUnsubs = pushPendingUnsubs.filter((endpoint) => !removeSet.has(endpoint));
+    if (pushPendingUnsubs.length === before) return true;
+    return persistPushPendingUnsubs();
+}
+
+function schedulePushReconcile() {
+    if (typeof setTimeout !== 'function') return;
+    setTimeout(() => {
+        if (isPushEnabledLocally() && !pushActionBusy) reconcilePushSubscription();
+    }, 0);
+}
+
+function withPushTimeout(promise, timeoutMs, message, unrefTimer) {
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            const err = new Error(message || 'push_timeout');
+            err.code = 'ETIMEDOUT';
+            reject(err);
+        }, timeoutMs);
+        if (unrefTimer && timer && typeof timer.unref === 'function') timer.unref();
+    });
+    return Promise.race([Promise.resolve(promise), timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+async function fetchWithTimeout(url, options, timeoutMs) {
+    const effectiveTimeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : PUSH_FETCH_TIMEOUT_MS;
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const fetchOptions = Object.assign({}, options || {});
+    if (controller) fetchOptions.signal = controller.signal;
+    let timer = null;
+    const timeoutPromise = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+            if (controller) {
+                try { controller.abort(); } catch (e) { /* ignore */ }
+            }
+            const err = new Error('push_request_timeout');
+            err.code = 'ETIMEDOUT';
+            reject(err);
+        }, effectiveTimeout);
+    });
+    try {
+        return await Promise.race([fetch(url, fetchOptions), timeoutPromise]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+function getPushServiceWorkerRegistration() {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker || !navigator.serviceWorker.ready) {
+        return Promise.reject(new Error('service_worker_unavailable'));
+    }
+    return withPushTimeout(navigator.serviceWorker.ready, PUSH_SW_READY_TIMEOUT_MS, 'service_worker_timeout');
+}
+
+async function fetchPushPublicKey() {
+    let response;
+    try {
+        response = await fetchWithTimeout(PUSH_API.publicKey, {
+            method: 'GET',
+            cache: 'no-store',
+            headers: { 'Accept': 'application/json' }
+        });
+    } catch (e) {
+        const err = new Error('public_key_unavailable');
+        err.code = e && e.code ? e.code : 'network_error';
+        err.status = 0;
+        throw err;
+    }
+    if (!response || !response.ok) {
+        const err = new Error('public_key_unavailable');
+        err.status = response ? response.status : 0;
+        throw err;
+    }
+    const data = await response.json();
+    if (!data || typeof data.publicKey !== 'string' || !data.publicKey) throw new Error('public_key_missing');
+    return data.publicKey;
+}
+
+async function postPushJson(url, payload) {
+    let response;
+    try {
+        response = await fetchWithTimeout(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+    } catch (e) {
+        const err = new Error(e && e.code === 'ETIMEDOUT' ? 'timeout' : 'network_error');
+        err.code = e && e.code ? e.code : 'network_error';
+        err.status = 0;
+        throw err;
+    }
+    if (!response || !response.ok) {
+        let code = 'push_api_error';
+        if (response && typeof response.json === 'function') {
+            try {
+                const data = await response.json();
+                if (data && typeof data.error === 'string') code = data.error;
+            } catch (e) { /* ignore invalid error body */ }
+        }
+        const err = new Error(code);
+        err.code = code;
+        err.status = response ? response.status : 0;
+        throw err;
+    }
+    return response;
+}
+
+let pushOperationTail = Promise.resolve();
+
+async function withPushBusy(task) {
+    if (pushActionBusy) return false;
+    pushActionBusy = true;
+    syncPushSettingsUI();
+    const run = pushOperationTail.then(() => task());
+    pushOperationTail = run.then(() => undefined, () => undefined);
+    try {
+        await run;
+        return true;
+    } finally {
+        pushActionBusy = false;
+        syncPushSettingsUI();
+    }
+}
+
+async function requestServerUnsubscribe(endpoint) {
+    if (!endpoint) return true;
+    try {
+        await postPushJson(PUSH_API.unsubscribe, { endpoint });
+        return true;
+    } catch (e) {
+        if (e && e.status === 404) return true;
+        return false;
+    }
+}
+
+async function unsubscribeServerEndpoint(endpoint) {
+    if (!endpoint) return true;
+    return requestServerUnsubscribe(endpoint);
+}
+
+async function attemptUnsubscribeAndTrack(endpoint) {
+    const normalized = normalizePendingPushEndpoint(endpoint);
+    if (!normalized) return true;
+    addPendingPushUnsubs([normalized]);
+    const ok = await requestServerUnsubscribe(normalized);
+    if (ok) removePendingPushUnsubs([normalized]);
+    return ok;
+}
+
+async function flushPendingPushUnsubsLocked() {
+    if (pushPendingFlushBusy) return pushPendingUnsubs.length === 0;
+    if (pushPendingUnsubs.length === 0) return true;
+    pushPendingFlushBusy = true;
+    try {
+        const endpoints = pushPendingUnsubs.slice();
+        for (const endpoint of endpoints) {
+            const ok = await requestServerUnsubscribe(endpoint);
+            if (ok) removePendingPushUnsubs([endpoint]);
+        }
+    } finally {
+        pushPendingFlushBusy = false;
+        syncPushSettingsUI();
+    }
+    return pushPendingUnsubs.length === 0;
+}
+
+async function flushPendingPushUnsubs() {
+    if (pushPendingUnsubs.length === 0) return true;
+    if (pushActionBusy || pushPendingFlushBusy) return pushPendingUnsubs.length === 0;
+    await withPushBusy(flushPendingPushUnsubsLocked);
+    return pushPendingUnsubs.length === 0;
+}
+
+async function rollbackPushSubscription(subscription, endpoint, serverSubscribed) {
+    const targetEndpoint = normalizePendingPushEndpoint((subscription && subscription.endpoint) || endpoint);
+    if (serverSubscribed && targetEndpoint) {
+        await attemptUnsubscribeAndTrack(targetEndpoint);
+    }
+    if (subscription && typeof subscription.unsubscribe === 'function') {
+        try {
+            await withPushTimeout(Promise.resolve(subscription.unsubscribe()), PUSH_SW_READY_TIMEOUT_MS, 'unsubscribe_timeout');
+        } catch (e) { /* ignore rollback errors */ }
+    }
+    savePushLocalState({ enabled: false, endpoint: null });
+    pushSyncPending = false;
+}
+
+async function enablePushNotifications() {
+    return withPushBusy(async () => {
+        const actionSeq = ++pushActionSeq;
+        const hadPendingOptOut = pushPendingUnsubs.length > 0;
+        const info = getPushSupportInfo();
+        if (!info.canEnable) {
+            if (info.reason === 'denied') {
+                showToast('การแจ้งเตือนถูกปิดใน Settings ของอุปกรณ์ กรุณาเปิดก่อนแล้วลองอีกครั้ง', 'info');
+            } else if (info.reason === 'ios_install_required') {
+                showToast('กรุณาติดตั้งแอปที่หน้าจอโฮมก่อน (แชร์ → เพิ่มไปที่หน้าจอโฮม)', 'info');
+            } else {
+                showToast('อุปกรณ์หรือเบราว์เซอร์นี้ยังไม่รองรับการแจ้งเตือนนอกแอป', 'info');
+            }
+            return;
+        }
+        if (pushPendingUnsubs.length > 0) {
+            const flushed = await flushPendingPushUnsubsLocked();
+            if (actionSeq !== pushActionSeq) return;
+            if (!flushed) {
+                showToast('ยังแจ้งเซิร์ฟเวอร์ยกเลิกการแจ้งเตือนเดิมไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+                return;
+            }
+        }
+
+        let permission = info.permission;
+        if (permission !== 'granted') {
+            try {
+                permission = await Notification.requestPermission();
+            } catch (e) {
+                permission = info.permission;
+            }
+        }
+        if (permission !== 'granted') {
+            showToast(permission === 'denied'
+                ? 'การแจ้งเตือนถูกปฏิเสธ กรุณาเปิดในการตั้งค่าเครื่องก่อน'
+                : 'ยังไม่ได้อนุญาตการแจ้งเตือน กรุณากดอนุญาตเมื่อระบบถาม', 'error');
+            return;
+        }
+        if (actionSeq !== pushActionSeq) return;
+
+        let subscription = null;
+        let serverSubscribed = false;
+        try {
+            const publicKey = await fetchPushPublicKey();
+            const applicationServerKey = base64UrlToUint8Array(publicKey);
+            const registration = await getPushServiceWorkerRegistration();
+            subscription = await withPushTimeout(
+                Promise.resolve(registration.pushManager.subscribe({
+                    userVisibleOnly: true,
+                    applicationServerKey
+                })),
+                PUSH_SW_READY_TIMEOUT_MS,
+                'subscribe_timeout'
+            );
+            if (actionSeq !== pushActionSeq || !state.otPromptConfig || !state.otPromptConfig.enabled) {
+                await rollbackPushSubscription(subscription, subscription && subscription.endpoint, false);
+                showToast('ปิดการเตือนโอทีอยู่ ระบบจึงไม่เปิดแจ้งเตือนนอกแอป', 'info');
+                return;
+            }
+            const payload = buildPushSubscriptionPayload(
+                subscription,
+                state.otPromptConfig.time,
+                Intl.DateTimeFormat().resolvedOptions().timeZone
+            );
+            await postPushJson(PUSH_API.subscribe, payload);
+            serverSubscribed = true;
+            if (actionSeq !== pushActionSeq || !state.otPromptConfig.enabled) {
+                await rollbackPushSubscription(subscription, subscription && subscription.endpoint, true);
+                showToast('ปิดการเตือนโอทีอยู่ ระบบจึงไม่เปิดแจ้งเตือนนอกแอป', 'info');
+                return;
+            }
+            const saved = savePushLocalState({ enabled: true, endpoint: subscription.endpoint });
+            if (!saved) {
+                await rollbackPushSubscription(subscription, subscription && subscription.endpoint, true);
+                showToast('บันทึกสถานะในเครื่องไม่สำเร็จ ระบบยกเลิกการแจ้งเตือนนอกแอปแล้ว', 'error');
+                return;
+            }
+            removePendingPushUnsubs([subscription.endpoint]);
+            pushSyncPending = false;
+            if (hadPendingOptOut) schedulePushReconcile();
+            showToast('เปิดแจ้งเตือนนอกแอปแล้ว ต้องมีอินเทอร์เน็ตเพื่อรับการแจ้งเตือน', 'success');
+        } catch (e) {
+            await rollbackPushSubscription(
+                subscription,
+                subscription && subscription.endpoint,
+                serverSubscribed
+            );
+            showToast('เปิดแจ้งเตือนนอกแอปไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+        }
+    });
+}
+
+async function disablePushNotifications(options) {
+    const withToast = !options || options.toast !== false;
+    const force = !!(options && options.force);
+    const run = async () => {
+        ++pushActionSeq;
+        let endpoints = new Set();
+        const storedEndpoint = normalizePendingPushEndpoint(state.pushState && state.pushState.endpoint);
+        if (storedEndpoint) endpoints.add(storedEndpoint);
+        const localSaveOk = savePushLocalState({ enabled: false, endpoint: null });
+        pushSyncPending = false;
+        syncPushSettingsUI();
+
+        // Await browser cleanup with a bounded timeout before server opt-out.
+        try {
+            if (typeof navigator !== 'undefined' && navigator.serviceWorker) {
+                const registration = await withPushTimeout(
+                    navigator.serviceWorker.ready,
+                    PUSH_BROWSER_CLEANUP_TIMEOUT_MS,
+                    'service_worker_timeout'
+                );
+                const subscription = await withPushTimeout(
+                    Promise.resolve(registration.pushManager.getSubscription()),
+                    PUSH_BROWSER_CLEANUP_TIMEOUT_MS,
+                    'get_subscription_timeout'
+                );
+                if (subscription) {
+                    const browserEndpoint = normalizePendingPushEndpoint(subscription.endpoint);
+                    if (browserEndpoint) endpoints.add(browserEndpoint);
+                    try {
+                        await withPushTimeout(
+                            Promise.resolve(subscription.unsubscribe()),
+                            PUSH_BROWSER_CLEANUP_TIMEOUT_MS,
+                            'unsubscribe_timeout'
+                        );
+                    } catch (e) { /* browser cleanup best effort within timeout */ }
+                }
+            }
+        } catch (e) {
+            // SW cleanup timed out or unavailable; still opt out stored endpoints.
+        }
+
+        let persistOk = true;
+        const endpointList = Array.from(endpoints);
+        if (endpointList.length > 0) {
+            if (!addPendingPushUnsubs(endpointList)) persistOk = false;
+            for (const endpoint of endpointList) {
+                const ok = await requestServerUnsubscribe(endpoint);
+                if (ok && !removePendingPushUnsubs([endpoint])) persistOk = false;
+            }
+        }
+        if (withToast) {
+            if (!localSaveOk || !persistOk) {
+                showToast('บันทึกสถานะในเครื่องไม่สำเร็จ ระบบจะลองซิงก์การปิดอีกครั้งในเซสชันนี้', 'error');
+            } else if (pushPendingUnsubs.length === 0) showToast('ปิดแจ้งเตือนนอกแอปแล้ว', 'info');
+            else showToast('ปิดในเครื่องแล้ว แต่ยังแจ้งเซิร์ฟเวอร์ไม่ได้ ระบบจะลองยกเลิกอีกครั้งอัตโนมัติ', 'info');
+        }
+    };
+    if (force && pushActionBusy) {
+        await run();
+        syncPushSettingsUI();
+        return true;
+    }
+    return withPushBusy(run);
+}
+
+async function requestPushEndpointSync(subscription, payload, options = {}) {
+    const storedEndpoint = normalizePendingPushEndpoint(state.pushState && state.pushState.endpoint);
+    const browserEndpoint = normalizePendingPushEndpoint(subscription && subscription.endpoint);
+    let migrated = false;
+    let scheduleUpdated = false;
+    if (storedEndpoint && browserEndpoint && storedEndpoint !== browserEndpoint) {
+        try {
+            await postPushJson(PUSH_API.resubscribe, {
+                oldEndpoint: storedEndpoint,
+                subscription: payload.subscription
+            });
+            migrated = true;
+        } catch (e) {
+            const status = e && e.status;
+            if (status === 409) {
+                // Server already has the new endpoint too: refresh B first so lineage pointing into B
+                // is cleared, then remove leftover A so unsubscribing A cannot revoke B via lineage.
+                await postPushJson(PUSH_API.subscribe, payload);
+                scheduleUpdated = true;
+                migrated = true;
+                try {
+                    await postPushJson(PUSH_API.unsubscribe, { endpoint: storedEndpoint });
+                } catch (cleanupErr) {
+                    if (!(cleanupErr && cleanupErr.status === 404)) {
+                        addPendingPushUnsubs([storedEndpoint]);
+                    }
+                }
+            } else if (status === 404 || status === 410) {
+                if (status === 410) {
+                    // Old endpoint was revoked (or new one was tombstoned): clear any leftover old
+                    // record before opting in again with the browser's current endpoint.
+                    try {
+                        await postPushJson(PUSH_API.unsubscribe, { endpoint: storedEndpoint });
+                    } catch (cleanupErr) {
+                        if (!(cleanupErr && cleanupErr.status === 404)) throw cleanupErr;
+                    }
+                }
+            } else {
+                throw e;
+            }
+        }
+    }
+    if (!migrated || (options.updateSchedule && !scheduleUpdated)) {
+        await postPushJson(PUSH_API.subscribe, payload);
+    }
+}
+
+async function syncPushSubscriptionTime() {
+    if (!isPushEnabledLocally()) return false;
+    return withPushBusy(async () => {
+        const actionSeq = ++pushActionSeq;
+        try {
+            const registration = await getPushServiceWorkerRegistration();
+            const subscription = await withPushTimeout(
+                Promise.resolve(registration.pushManager.getSubscription()),
+                PUSH_SW_READY_TIMEOUT_MS,
+                'get_subscription_timeout'
+            );
+            if (actionSeq !== pushActionSeq) {
+                if (isPushEnabledLocally()) schedulePushReconcile();
+                return;
+            }
+            if (!subscription || !subscription.endpoint) {
+                const oldEndpoint = state.pushState && state.pushState.endpoint ? state.pushState.endpoint : null;
+                savePushLocalState({ enabled: false, endpoint: null });
+                pushSyncPending = false;
+                await attemptUnsubscribeAndTrack(oldEndpoint);
+                showToast('ไม่พบการลงทะเบียนแจ้งเตือนนอกแอป กรุณาเปิดใหม่อีกครั้ง', 'error');
+                return;
+            }
+            const payload = buildPushSubscriptionPayload(
+                subscription,
+                state.otPromptConfig.time,
+                Intl.DateTimeFormat().resolvedOptions().timeZone
+            );
+            await requestPushEndpointSync(subscription, payload, { updateSchedule: true });
+            if (actionSeq !== pushActionSeq) {
+                if (isPushEnabledLocally()) schedulePushReconcile();
+                return;
+            }
+            const saved = savePushLocalState({ enabled: true, endpoint: subscription.endpoint });
+            pushSyncPending = !saved;
+            if (saved) {
+                removePendingPushUnsubs([subscription.endpoint]);
+                showToast('อัปเดตเวลาแจ้งเตือนนอกแอปแล้ว', 'success');
+            } else {
+                showToast('อัปเดตเวลาแจ้งเตือนนอกแอปในเครื่องไม่สำเร็จ', 'error');
+            }
+        } catch (e) {
+            if (actionSeq !== pushActionSeq) {
+                if (isPushEnabledLocally()) schedulePushReconcile();
+                return;
+            }
+            if (isPushEnabledLocally()) pushSyncPending = true;
+            showToast('อัปเดตเวลาแจ้งเตือนนอกแอปไม่สำเร็จ ระบบจะลองซิงก์ใหม่เมื่อกลับเข้าแอป', 'error');
+        }
+    });
+}
+
+async function reconcilePushSubscription() {
+    if (!isPushEnabledLocally()) return false;
+    return withPushBusy(async () => {
+        const actionSeq = ++pushActionSeq;
+        try {
+            const registration = await getPushServiceWorkerRegistration();
+            const subscription = await withPushTimeout(
+                Promise.resolve(registration.pushManager.getSubscription()),
+                PUSH_SW_READY_TIMEOUT_MS,
+                'get_subscription_timeout'
+            );
+            if (actionSeq !== pushActionSeq) {
+                if (isPushEnabledLocally()) schedulePushReconcile();
+                return;
+            }
+            if (!subscription || !subscription.endpoint) {
+                const oldEndpoint = state.pushState && state.pushState.endpoint ? state.pushState.endpoint : null;
+                savePushLocalState({ enabled: false, endpoint: null });
+                pushSyncPending = false;
+                await attemptUnsubscribeAndTrack(oldEndpoint);
+                return;
+            }
+            const payload = buildPushSubscriptionPayload(
+                subscription,
+                state.otPromptConfig.time,
+                Intl.DateTimeFormat().resolvedOptions().timeZone
+            );
+            await requestPushEndpointSync(subscription, payload);
+            if (actionSeq !== pushActionSeq) {
+                if (isPushEnabledLocally()) schedulePushReconcile();
+                return;
+            }
+            const saved = savePushLocalState({ enabled: true, endpoint: subscription.endpoint });
+            pushSyncPending = !saved;
+            if (saved) removePendingPushUnsubs([subscription.endpoint]);
+        } catch (e) {
+            if (actionSeq !== pushActionSeq) {
+                if (isPushEnabledLocally()) schedulePushReconcile();
+                return;
+            }
+            if (isPushEnabledLocally()) pushSyncPending = true;
+        }
+    });
+}
+
+async function resyncPushAfterMissingRecord(currentSubscription, actionSeq) {
+    const isStale = () => typeof actionSeq === 'number' && actionSeq !== pushActionSeq;
+    const stopIfStale = () => {
+        if (!isStale()) return false;
+        if (isPushEnabledLocally()) schedulePushReconcile();
+        return true;
+    };
+    try {
+        let subscription = currentSubscription || null;
+        if (!subscription) {
+            const registration = await getPushServiceWorkerRegistration();
+            subscription = await withPushTimeout(
+                Promise.resolve(registration.pushManager.getSubscription()),
+                PUSH_SW_READY_TIMEOUT_MS,
+                'get_subscription_timeout'
+            );
+        }
+        if (stopIfStale()) return false;
+        if (!subscription || !subscription.endpoint) {
+            if (!isPushEnabledLocally()) return false;
+            savePushLocalState({ enabled: false, endpoint: null });
+            pushSyncPending = false;
+            return false;
+        }
+        const payload = buildPushSubscriptionPayload(
+            subscription,
+            state.otPromptConfig.time,
+            Intl.DateTimeFormat().resolvedOptions().timeZone
+        );
+        await requestPushEndpointSync(subscription, payload, { updateSchedule: true });
+        if (stopIfStale()) return false;
+        const saved = savePushLocalState({ enabled: true, endpoint: subscription.endpoint });
+        pushSyncPending = !saved;
+        if (saved) removePendingPushUnsubs([subscription.endpoint]);
+        return saved;
+    } catch (e) {
+        if (stopIfStale()) return false;
+        pushSyncPending = true;
+        return false;
+    }
+}
+
+async function sendTestPushNotification() {
+    if (!isPushEnabledLocally()) {
+        showToast('กรุณาเปิดแจ้งเตือนนอกแอปก่อนทดสอบ', 'info');
+        return false;
+    }
+    return withPushBusy(async () => {
+        const actionSeq = ++pushActionSeq;
+        let endpoint = state.pushState && state.pushState.endpoint ? state.pushState.endpoint : null;
+        let subscription = null;
+        try {
+            const registration = await getPushServiceWorkerRegistration();
+            subscription = await withPushTimeout(
+                Promise.resolve(registration.pushManager.getSubscription()),
+                PUSH_SW_READY_TIMEOUT_MS,
+                'get_subscription_timeout'
+            );
+            if (subscription && subscription.endpoint) endpoint = subscription.endpoint;
+        } catch (e) {
+            // Fall back to the locally stored endpoint.
+        }
+        if (actionSeq !== pushActionSeq) return;
+        if (!endpoint) {
+            showToast('ไม่พบการลงทะเบียนแจ้งเตือนนอกแอป กรุณาเปิดใหม่อีกครั้ง', 'error');
+            return;
+        }
+        const storedEndpoint = state.pushState && state.pushState.endpoint ? state.pushState.endpoint : null;
+        if (endpoint !== storedEndpoint) {
+            try {
+                const payload = buildPushSubscriptionPayload(
+                    subscription,
+                    state.otPromptConfig.time,
+                    Intl.DateTimeFormat().resolvedOptions().timeZone
+                );
+                await requestPushEndpointSync(subscription, payload, { updateSchedule: true });
+                if (actionSeq !== pushActionSeq) return;
+                if (!savePushLocalState({ enabled: true, endpoint })) {
+                    pushSyncPending = true;
+                    syncPushSettingsUI();
+                    showToast('บันทึกสถานะในเครื่องไม่สำเร็จ', 'error');
+                    return;
+                }
+                pushSyncPending = false;
+            } catch (e) {
+                if (actionSeq !== pushActionSeq) return;
+                if (isPushEnabledLocally()) {
+                    pushSyncPending = true;
+                    syncPushSettingsUI();
+                }
+                showToast('ซิงก์อุปกรณ์ก่อนทดสอบแจ้งเตือนไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+                return;
+            }
+        }
+        try {
+            await postPushJson(PUSH_API.test, { endpoint });
+            if (actionSeq === pushActionSeq && isPushEnabledLocally()) pushSyncPending = false;
+            showToast('ส่งแจ้งเตือนทดสอบนอกแอปแล้ว', 'success');
+        } catch (e) {
+            if (actionSeq !== pushActionSeq) return;
+            if (e && e.status === 404) {
+                const resynced = await resyncPushAfterMissingRecord(subscription, actionSeq);
+                if (resynced) {
+                    showToast('เซิร์ฟเวอร์ไม่พบอุปกรณ์นี้ ระบบซิงก์การแจ้งเตือนใหม่แล้ว ลองกดทดสอบอีกครั้ง', 'info');
+                } else {
+                    showToast('เซิร์ฟเวอร์ไม่พบอุปกรณ์นี้และซิงก์ใหม่ไม่สำเร็จ กรุณาเปิดแจ้งเตือนนอกแอปใหม่อีกครั้ง', 'error');
+                }
+                return;
+            }
+            if (e && e.status === 429) {
+                showToast('ส่งทดสอบบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่', 'info');
+                return;
+            }
+            showToast('ส่งแจ้งเตือนทดสอบไม่สำเร็จ ต้องมีอินเทอร์เน็ตและเปิดแจ้งเตือนไว้', 'error');
+        }
+    });
+}
+
+function syncPushSettingsUI() {
+    if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+    const statusPill = document.getElementById('pushStatusPill');
+    const statusLabel = document.getElementById('pushStatusLabel');
+    const statusText = document.getElementById('pushStatusText');
+    const toggleBtn = document.getElementById('btnTogglePush');
+    const toggleLabel = document.getElementById('pushToggleLabel');
+    const testBtn = document.getElementById('btnTestPushNotification');
+    const info = getPushSupportInfo();
+    const otEnabled = !!(state.otPromptConfig && state.otPromptConfig.enabled);
+    const enabled = isPushEnabledLocally();
+    const busy = pushActionBusy;
+    const pending = pushSyncPending && enabled;
+    const pendingOptOut = !enabled && pushPendingUnsubs.length > 0;
+
+    let label = 'ปิดอยู่';
+    let guide = 'แจ้งเตือนนอกแอปจะส่งแม้ไม่ได้เปิดแอป แต่ต้องมีอินเทอร์เน็ตและอนุญาตการแจ้งเตือนบนอุปกรณ์นี้';
+
+    if (pendingOptOut) {
+        label = 'รอซิงก์การปิด';
+        guide = 'ปิดแจ้งเตือนในเครื่องแล้ว แต่ยังแจ้งเซิร์ฟเวอร์ไม่สำเร็จ ระบบจะลองส่งคำขอยกเลิกอีกครั้งเมื่อออนไลน์หรือกลับเข้าแอป';
+    } else if (!otEnabled) {
+        label = 'ปิดอยู่';
+        guide = 'เปิดระบบเด้งถามโอทีด้านบนก่อน จึงจะใช้แจ้งเตือนนอกแอปได้';
+    } else if (info.reason === 'ios_install_required') {
+        label = 'ต้องติดตั้งก่อน';
+        guide = 'บน iPhone/iPad ต้องติดตั้งแอปก่อน: แตะ แชร์ → เพิ่มไปที่หน้าจอโฮม แล้วเปิดจากไอคอนบนหน้าจอโฮม (ต้องใช้ iOS 16.4 ขึ้นไป) จึงจะเปิดแจ้งเตือนนอกแอปได้';
+    } else if (info.reason === 'unsupported') {
+        label = 'ไม่รองรับ';
+        guide = 'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับการแจ้งเตือนนอกแอป (Web Push)';
+    } else if (info.reason === 'denied') {
+        label = 'ถูกปฏิเสธ';
+        guide = 'การแจ้งเตือนถูกปิดไว้ใน Settings ของอุปกรณ์ กรุณาเปิดการแจ้งเตือนให้เว็บแอปนี้ใน Settings แล้วกลับมาเปิดอีกครั้ง';
+    } else if (pending) {
+        label = 'รอซิงก์';
+        guide = 'บันทึกการเปิดไว้ในเครื่องแล้ว แต่ยังซิงก์กับเซิร์ฟเวอร์ไม่สำเร็จ ระบบจะลองใหม่เมื่อเปิดแอปหรือกลับเข้าแอป (ต้องมีอินเทอร์เน็ต)';
+    } else if (enabled) {
+        label = 'เปิดใช้งาน';
+        guide = `เปิดแจ้งเตือนนอกแอปแล้ว ระบบจะแจ้งเตือนเวลา ${state.otPromptConfig.time} น. ตามเวลาเครื่อง แม้ยังไม่ได้เปิดแอป (ต้องมีอินเทอร์เน็ต)`;
+    }
+
+    if (statusPill && statusLabel) {
+        statusPill.className = (enabled && !pending && !pendingOptOut && otEnabled && info.canEnable && info.permission === 'granted')
+            ? 'pin-status-pill active'
+            : 'pin-status-pill';
+        statusLabel.textContent = label;
+    }
+    if (statusText) statusText.textContent = guide;
+
+    const toggleDisabled = busy || (!enabled && !(otEnabled && info.canEnable));
+    if (toggleBtn) {
+        toggleBtn.disabled = toggleDisabled;
+        toggleBtn.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+        toggleBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
+        if (toggleBtn.classList) {
+            toggleBtn.classList.toggle('btn-primary', !enabled);
+            toggleBtn.classList.toggle('btn-secondary', enabled);
+        }
+    }
+    if (toggleLabel) toggleLabel.textContent = enabled ? 'ปิดแจ้งเตือนนอกแอป' : 'เปิดแจ้งเตือนนอกแอป';
+    if (testBtn) testBtn.disabled = busy || pending || pendingOptOut || !(enabled && otEnabled && info.supported && info.canEnable);
+}
+
+function handlePushEndpointChangedMessage(data) {
+    if (!data || data.type !== 'salaryhub-push-endpoint-changed') return;
+    const newEndpoint = normalizePendingPushEndpoint(data.endpoint);
+    if (!newEndpoint) return;
+    if (!isPushEnabledLocally()) return;
+    const current = normalizePendingPushEndpoint(state.pushState && state.pushState.endpoint);
+    if (data.oldEndpoint && current && current !== data.oldEndpoint && current !== newEndpoint) return;
+    ++pushActionSeq;
+    let persistOk = removePendingPushUnsubs([newEndpoint]);
+    const saved = savePushLocalState({ enabled: true, endpoint: newEndpoint });
+    if (saved) {
+        pushSyncPending = false;
+    } else {
+        persistOk = false;
+        pushSyncPending = true;
+        showToast('บันทึกสถานะในเครื่องไม่สำเร็จ หากเปิดแอปใหม่สถานะอาจเป็นค่าเดิม ระบบจะลองซิงก์ใหม่', 'error');
+    }
+    syncPushSettingsUI();
+    schedulePushReconcile();
+    return persistOk;
+}
+
+function initPushNotificationListeners() {
+    const toggleBtn = document.getElementById('btnTogglePush');
+    const testBtn = document.getElementById('btnTestPushNotification');
+
+    if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+            if (pushActionBusy) return;
+            if (isPushEnabledLocally()) {
+                disablePushNotifications();
+            } else {
+                enablePushNotifications();
+            }
+        });
+    }
+    if (testBtn) {
+        testBtn.addEventListener('click', () => {
+            if (pushActionBusy) return;
+            sendTestPushNotification();
+        });
+    }
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker &&
+        typeof navigator.serviceWorker.addEventListener === 'function') {
+        navigator.serviceWorker.addEventListener('message', (event) => {
+            handlePushEndpointChangedMessage(event && event.data);
+        });
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) return;
+        syncPushSettingsUI();
+        flushPendingPushUnsubs().then(() => {
+            if (isPushEnabledLocally()) reconcilePushSubscription();
+        });
+    });
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('online', () => {
+            flushPendingPushUnsubs();
+        });
+    }
+    syncPushSettingsUI();
+    flushPendingPushUnsubs().then(() => {
+        if (isPushEnabledLocally()) reconcilePushSubscription();
+    });
 }
 
 function initOtPromptListeners() {
@@ -3698,6 +4611,7 @@ function initOtPromptListeners() {
             saveDataToLocalStorage();
             syncOtPromptSettingsUI();
             updateSettingsMenuPreviews();
+            if (isPushEnabledLocally()) syncPushSubscriptionTime();
             showToast(`ตั้งเวลาเตือนโอทีเป็น ${state.otPromptConfig.time} น.`, 'success');
         });
     }
@@ -3706,6 +4620,9 @@ function initOtPromptListeners() {
         enabledInput.addEventListener('change', (e) => {
             state.otPromptConfig.enabled = e.target.checked;
             saveDataToLocalStorage();
+            if (!state.otPromptConfig.enabled && isPushEnabledLocally()) {
+                disablePushNotifications({ toast: false, force: true });
+            }
             syncOtPromptSettingsUI();
             updateSettingsMenuPreviews();
             showToast(state.otPromptConfig.enabled ? 'เปิดการเตือนโอทีแล้ว' : 'ปิดการเตือนโอทีแล้ว', 'info');
@@ -3713,6 +4630,7 @@ function initOtPromptListeners() {
     }
 
     syncOtPromptSettingsUI();
+    initPushNotificationListeners();
 
     // Check periodically every 30 seconds
     setInterval(() => {
@@ -3728,4 +4646,29 @@ if (typeof window !== 'undefined') {
     window.handleDailyOtPromptAnswer = handleDailyOtPromptAnswer;
     window.checkDailyOtPrompt = checkDailyOtPrompt;
     window.syncOtPromptSettingsUI = syncOtPromptSettingsUI;
+    window.salaryHubPush = {
+        base64UrlToUint8Array,
+        buildPushSubscriptionPayload,
+        getPushSupportInfo,
+        savePushLocalState,
+        isPushEnabledLocally,
+        withPushTimeout,
+        fetchWithTimeout,
+        fetchPushPublicKey,
+        postPushJson,
+        enablePushNotifications,
+        disablePushNotifications,
+        syncPushSubscriptionTime,
+        reconcilePushSubscription,
+        sendTestPushNotification,
+        flushPendingPushUnsubs,
+        loadPushPendingUnsubs,
+        getPushRuntimeState: () => ({
+            busy: pushActionBusy,
+            pending: pushSyncPending,
+            enabled: !!(state.pushState && state.pushState.enabled),
+            endpoint: state.pushState && state.pushState.endpoint ? state.pushState.endpoint : null,
+            pendingUnsubs: pushPendingUnsubs.slice()
+        })
+    };
 }

@@ -8,7 +8,7 @@
 
 ## 🎯 1. ภาพรวมของโปรเจกต์ (Project Overview)
 
-**SalaryHub** คือเว็บแอปพลิเคชัน Single Page Application (SPA) ที่ทำงานแบบ **Client-Side 100% (No Backend Required)** พร้อมรองรับ **PWA (Progressive Web App)** สามารถติดตั้งลงบนมือถือ/แท็บเล็ตและใช้งานแบบออฟไลน์ได้
+**SalaryHub** คือเว็บแอปพลิเคชัน Single Page Application (SPA) ที่ทำงานแบบ **Client-Side เป็นหลัก** โดยข้อมูลเงินเดือน/รายจ่าย/ประวัติ/คำตอบ OT เก็บใน `localStorage` ของเครื่องและใช้ได้แบบออฟไลน์ (PWA) ส่วน Web Push แจ้งเตือนนอกแอปเป็นฟีเจอร์เสริมแบบ opt-in ที่มี Vercel Serverless Functions + private Blob สำหรับเก็บเฉพาะข้อมูล push subscription/เวลา/timezone เท่านั้น
 
 ### วัตถุประสงค์หลักของระบบ:
 1. **คำนวณรายรับเงินเดือนแบบละเอียด:** รองรับฐานเงินเดือน, อัตราจ้างรายวัน, ค่ากะดึก, ค่าล่วงเวลา (OT 1.5 เท่า / ชม.), ค่าอาหารเช้า, ค่าเดินทาง/น้ำมัน, เบี้ยขยัน, ค่าเป้าหมาย และค่าอาหารโอที
@@ -16,7 +16,7 @@
 3. **คำนวณการลาครึ่งวัน (Half-Day Leave):** หักฐานเงินเดือนครึ่งวัน แต่ยังได้รับค่าอาหารเช้าและค่าเดินทางเต็มวันตามระเบียบบริษัท (ไม่ได้รับค่าเป้าหมายและค่าอาหารโอที)
 4. **คำนวณหักประกันสังคม & ภาษี ภ.ง.ด.91:** คำนวณประกันสังคมตามเพดาน และประมาณการภาษีเงินได้บุคคลธรรมดาแบบขั้นบันได (Progressive Tax Brackets)
 5. **บันทึกรายจ่าย & วางแผนเป้าหมายการเงิน (Savings Goal Tracker):** บันทึกค่าใช้จ่ายแยกหมวดหมู่ ติดตามสัดส่วนเงินคงเหลือ และคำนวณระยะเวลาในการเก็บเงินตามเป้าหมาย
-6. **ความปลอดภัย & ความเป็นส่วนตัว (Privacy & PIN Lock):** ล็อกหน้าจอด้วยรหัส PIN (SHA-256 Hashing) พร้อมระบบ Auto-Lock และเก็บข้อมูลทั้งหมดใน `localStorage` ฝั่งผู้ใช้ ไม่มีการส่งข้อมูลขึ้นเซิร์ฟเวอร์ภายนอก
+6. **ความปลอดภัย & ความเป็นส่วนตัว (Privacy & PIN Lock):** ล็อกหน้าจอด้วยรหัส PIN (SHA-256 Hashing) พร้อมระบบ Auto-Lock และเก็บข้อมูลเงินเดือน/รายจ่าย/ประวัติ/คำตอบ OT ทั้งหมดใน `localStorage` ฝั่งผู้ใช้ ไม่ส่งข้อมูลเหล่านี้ขึ้นเซิร์ฟเวอร์ภายนอก; เฉพาะผู้ใช้ที่ opt-in Web Push เท่านั้นที่มีการส่งข้อมูลการสมัครรับแจ้งเตือน (endpoint + keys), เวลาแจ้งเตือน, timezone และสถานะไปยัง Vercel
 
 ---
 
@@ -27,9 +27,12 @@ deploy-6a834133dfb83bf6e3845e86/
 ├── index.html                   # ไฟล์หน้าจอหลัก (SPA Tabs, Modals, PIN Overlay, Responsive Layout)
 ├── app.js                       # Logic หลักของระบบ (State Management, Payroll Engine, UI Binding, Storage)
 ├── style.css                    # CSS Design System (Dark/Light Theme, Responsive, Animations, Glassmorphism)
-├── sw.js                        # Service Worker สำหรับ Caching ไฟล์ และรองรับ Offline PWA
+├── sw.js                        # Service Worker สำหรับ Caching ไฟล์, Offline PWA, Push Notification และ Notification Click
+├── api/push/                    # Vercel Serverless Functions: public-key, subscribe, unsubscribe, resubscribe, test, dispatch
+├── lib/push.js                  # Validation, private Vercel Blob store และ handler logic ของ Web Push
+├── .github/workflows/           # GitHub Actions scheduler (push-dispatch.yml ยิง dispatch ทุก 15 นาที)
 ├── manifest.json                # PWA Manifest (Icons, Theme Colors, Standalone display)
-├── package.json                 # Scripts สำหรับ Dev Server (npm run dev) และการรัน Test (npm test)
+├── package.json                 # Scripts (dev/test) และ dependencies (web-push, @vercel/blob)
 │
 ├── icons/                       # ไอคอน PWA ทุกขนาด (192x192, 512x512, apple-touch-icon, svg)
 │   ├── icon.svg
@@ -72,6 +75,8 @@ deploy-6a834133dfb83bf6e3845e86/
 | **Icons** | Lucide Icons (CDN) | ไอคอนมินิมอล โมเดิร์น คมชัด |
 | **Chart Library** | Chart.js (CDN) | ดังกราฟแท่งและกราฟโดนัทแสดงสัดส่วนรายรับ-รายจ่าย |
 | **Offline / PWA** | Service Worker + Cache API | รองรับการทำงานแบบออฟไลน์ และติดตั้งลงหน้าโฮม |
+| **Outside-App Push** | Web Push (VAPID) ผ่าน `web-push`, Vercel Serverless Functions, `@vercel/blob` (private JSON store) | แจ้งเตือนนอกแอปเมื่อผู้ใช้ opt-in; เก็บเฉพาะ push subscription/เวลา/timezone ไม่เก็บข้อมูลเงินเดือนบนเซิร์ฟเวอร์ |
+| **Scheduler** | GitHub Actions (`schedule` cron `*/15 * * * *` + `workflow_dispatch`) | เรียก `/api/push/dispatch` ด้วย Bearer secret (Vercel Hobby cron รันราย 15 นาทีไม่ได้) |
 | **Security** | Web Crypto API (SHA-256 Hashing) | ใช้ Hash รหัสผ่าน PIN ก่อนเก็บลง LocalStorage |
 | **Testing** | Node.js Built-in Test Assertions | ไม่ต้องลง test runner ภายนอก รันผ่าน `node <test-file>` ได้ทันที |
 
@@ -96,9 +101,31 @@ npm start
 
 ### ขั้นตอนการรันชุดทดสอบ (Automated Regression Tests):
 ```bash
-npm test
+npm test          # ชุดหลัก 7 ชุด
+npm run test:all  # ครบทั้ง 11 ชุด (รวม regression เฉพาะทาง)
 ```
-*ระบบจะรันการตรวจสอบสูตรคำนวณเงินเดือน, ปฏิทินรอบ 16-15, การลาครึ่งวัน, ระบบล็อก PIN, PWA Manifest, และการลบข้อมูลประวัติ*
+*ระบบจะรันการตรวจสอบสูตรคำนวณเงินเดือน, ปฏิทินรอบ 16-15, การลาครึ่งวัน, ระบบล็อก PIN, PWA Manifest, Salary UI, Web Push API/validation/dispatch/SW และการลบข้อมูลประวัติ*
+
+### Web Push (ไม่บังคับ สำหรับ Production บน Vercel):
+- ต้องตั้ง env บน Vercel: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `PUSH_DISPATCH_SECRET`, `BLOB_READ_WRITE_TOKEN` (private Blob store) และตั้ง GitHub Actions secret `PUSH_DISPATCH_SECRET` ให้ตรงกัน
+- Client ขอ public key จาก `GET /api/push/public-key`, ขออนุญาต Notification จาก click ของผู้ใช้, subscribe แล้ว POST `/api/push/subscribe`; ปิดด้วย `/api/push/unsubscribe`; ทดสอบด้วย `/api/push/test`; เปลี่ยนเวลาขณะเปิดอยู่ POST subscribe ซ้ำ; เปิดแอป/กลับเข้าแอป (`visibilitychange`) และ `online` จะ reconcile subscription เดิมกับ server + retry pending opt-out outbox (ถ้า sync ล้มเหลวแสดงสถานะรอซิงก์); ถ้าทดสอบได้ 404 จะพยายาม sync ใหม่; ทุกปุ่มมี busy lock กันคลิกซ้อน, API call มี timeout, disable await browser cleanup แบบมี timeout (1.5 วินาที) แล้วส่ง unsubscribe ทั้ง stored endpoint และ endpoint ของ browser subscription ปัจจุบัน; ถ้า save local ล้มหลัง subscribe สำเร็จจะ rollback ทั้ง server และ browser
+- Endpoint-change safety: SW `postMessage({ type: "salaryhub-push-endpoint-changed", oldEndpoint, endpoint })` increments `pushActionSeq` to cancel any in-flight reconcile/sync, saves the new endpoint, and schedules a fresh reconcile; every save point checks seq/current endpoint so stale responses never overwrite the newer endpoint; stale reconcile/sync does not unsubscribe the old endpoint itself (would revoke the new one via server lineage). If saving the new endpoint to localStorage fails, in-memory keeps B, `pushSyncPending = true` shows the pending-sync status, and a toast warns that reload may show the previous state.
+- Stored-vs-browser endpoint rotation: when the stored endpoint A differs from the browser's current subscription B during reconcile/sync (for example SW `pushsubscriptionchange` failed before server resubscribe), the client first calls `POST /api/push/resubscribe { oldEndpoint: A, subscription }` so the server rotates A→B instead of creating a duplicate record B while A stays enabled. On 200 it saves B (time sync then refreshes schedule with `/api/push/subscribe` on B); on 404/410 it falls back to `/api/push/subscribe` (on 410 it first calls `/api/push/unsubscribe` for leftover old A); on 409 (server has both A and B) it first subscribes B to refresh schedule and clear tombstone/lineage pointing into B, then best-effort unsubscribes leftover A (if that fails A goes to pending outbox), and saves B; on other failures (network/5xx) it does not create B and keeps pending sync state for retry. Test button uses the same rotation request before saving a browser endpoint B over stored A, so tapping test cannot create a duplicate B while A stays active. Disable checks both `savePushLocalState` and `persistPushPendingUnsubs` results: if localStorage fails it keeps pending endpoints in memory for session retry, still sends server unsubscribe, and shows a toast that local status was not saved. Enable/disable/flush share one busy mutex + promise queue: enable while a pending opt-out exists first flushes unsubscribes for old endpoints (buttons disabled while busy) and only subscribes B after that succeeds; if flush fails it does not subscribe B and keeps the pending-opt-out status; visibility/init reconcile runs after the flush completes.
+- Pending opt-out outbox: ถ้า POST unsubscribe ล้มเหลว (ไม่ใช่ 200/404) หรือ persist outbox ล้มเหลว จะเก็บ endpoint ไว้ในรายการ `pushPendingUnsubs` (พยายามเก็บใน localStorage คีย์ `salary_hub_push_pending_unsubs`) แสดงสถานะ "รอซิงก์การปิด" ไม่ toast ว่าปิดสมบูรณ์ และ retry ตอน init/`online`/`visibilitychange` แม้ Push ถูกปิด; เคลียร์เมื่อ server ตอบ ok หรือ 404 เท่านั้น
+- Service Worker (`salaryhub-v60`) มี `push`, `notificationclick`, fetch ข้ามทุก `/api/` และ `pushsubscriptionchange` ซึ่งขอ public key ใหม่แล้ว POST `/api/push/resubscribe` (`{ oldEndpoint, subscription }`) เพื่อย้าย record เดิมไปยัง endpoint ใหม่; เมื่อ resubscribe สำเร็จจะ `postMessage({ type: "salaryhub-push-endpoint-changed", oldEndpoint, endpoint })` ให้หน้าต่างที่เปิดอยู่เพื่ออัปเดต endpoint ใน localStorage (ถ้า Push ยังเปิดอยู่)
+- Storage เป็น private Blob ไฟล์เดียว `salaryhub/push/state.json` รูปแบบ `{ version: 1, subs, tombstones, lineage, rateLimits }`: `subs[hash]` เก็บ `endpoint`, `expirationTime`, `keys.p256dh`, `keys.auth`, `reminderTime`, `timezone`, `enabled`, `createdAt`, `updatedAt`, `lastClaimDate`; `tombstones[hash] = revokedAtISO`; `lineage[oldHash] = { newHash, createdAt }`; `rateLimits["<scope>:<sha256(ip)>"] = { windowStart, count }` — ไม่มีไฟล์ claim marker/lock/tombstone/ratelimit แยก และไม่เก็บ raw IP
+- CAS/ETag: อ่าน state ด้วย `get` แล้วอ่าน ETag จาก `result.blob.etag` (fallback `headers.get('etag')`); ถ้ามี blob แต่ ETag ว่าง/state corrupt จะ fail closed (`state_unavailable` 503, ไม่เขียนทับ), ถ้า `get` คืน `null` (404 ของจริงใน `@vercel/blob@2.9.0`) หรือ throw `BlobNotFoundError` ถือเป็น state ว่างแล้วสร้างด้วย `put(..., { allowOverwrite: false, addRandomSuffix: false, access: "private" })`; เขียน state เดิมด้วย `{ ifMatch: etag, allowOverwrite: true }` เสมอ; conflict จาก `BlobPreconditionFailedError` (constructor name/message จริง เพราะ `err.name === "Error"` ไม่มี `statusCode`) หรือ already-exists จะ retry อ่าน/mutate/write ไม่เกิน 5 ครั้งด้วย backoff+jitter สั้น ๆ ครบแล้ว 503 `busy`; mutator ทำงานบน clone ใหม่ทุกครั้งจึง idempotent ตอน retry
+- Validation: endpoint ต้องเป็น `https` เท่านั้น ห้าม username/password/port อื่นนอกจาก 443/IP literal และอนุญาตเฉพาะ host ของ push service จริง (`fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com`, host ใต้ `.push.apple.com` แบบมีขอบเขตจุด เช่น `x.push.apple.com` แต่ไม่ใช่ `evilpush.apple.com`/`push.apple.com.evil.example`, host ใต้ `.notify.windows.com`) เพื่อกัน SSRF; `p256dh` ต้อง decode เป็น 65 bytes ขึ้นต้น `0x04`, `auth` 16 bytes, `expirationTime` ต้องเป็น null หรือเวลาในอนาคต; subscribe ปฏิเสธ `enabled !== true` และไม่เก็บ disabled record; test endpoint ส่งเฉพาะ record `enabled: true` ที่ไม่ถูก tombstone
+- Request body parsing: `parseJsonBody` เป็น async และรองรับทั้ง helper (`req.body` object/string/Buffer/Promise; ถ้า getter แตะแล้ว throw จะได้ 400 `invalid_body` ไม่ใช่ 500) และ raw Node `http.IncomingMessage` ที่ไม่มี `req.body` โดยอ่าน stream ทีละ chunk จำกัดรวมไม่เกิน `MAX_BODY_LENGTH` 8192 bytes (เกินแล้วหยุดอ่าน/คืน 400 ทันที ไม่สะสม memory), จัดการ `error`/`aborted`/`close` ที่ไม่ complete → 400 โดยไม่ค้าง; JSON.parse อยู่ใน try/catch
+- Shared rate limit: 10 ครั้ง/นาที/IP ต่อ scope (`subscribe`, `resubscribe`, `unsubscribe`, `test`) เพิ่ม count ใน `state.rateLimits` ผ่าน `mutateState` (CAS เดียวกับ state จึงใช้ร่วมทุก serverless instance; hash IP ด้วย SHA-256), เกินตอบ 429 + `Retry-After` โดยไม่เขียน, window หมด/reset ตามเวลา และ prune entry ที่ `windowStart` เกิน 2 รอบทุกครั้งที่ mutate; store error ระหว่าง rate limit ตอบ 503 `rate_limit_unavailable` (state corrupt/conflict ใช้ 503 `state_unavailable`/`busy`)
+- Atomic cap 500 + prune: subscribe record ใหม่นับ `Object.keys(state.subs).length` ใน `mutateState` เดียวกัน; ถ้าเต็มจะ prune record ที่ `updatedAt` เกิน 180 วันพร้อม tombstone/lineage ที่เกี่ยวข้องใน state นั้นก่อน; ถ้ายังเต็มตอบ 429 `limit_reached`; record ที่ยังไม่เกิน 180 วันไม่ถูก prune; update record เดิมทำได้แม้เต็ม
+- Tombstones/lineage: unsubscribe(oldHash) รวบรวม descendants ทั้งหมดตาม `lineage` แล้วลบ `subs` ของทุกตัว + ตั้ง `tombstones` เป็นเวลาเดียวกัน + ลบ lineage edges ที่เกี่ยวข้อง; ถ้าไม่มี record ในกลุ่มเลยตอบ 200 โดยไม่เปลี่ยน state; resubscribe(old→new): ถ้า `tombstones[newHash]` มี → 410 `unsubscribed` (ห้ามสร้าง), ถ้า old หาย/disabled → 404 (หรือ 410 ถ้ามี tombstone old), ถ้า new มี record อยู่แล้ว → 409 `conflict`, สำเร็จสร้าง record new (คัดลอก reminderTime/timezone/createdAt/lastClaimDate, `updatedAt` ใหม่, `enabled: true`) ลบ old ตั้ง `lineage[old] = { newHash, createdAt }` และ `tombstones[old] = now`; resubscribe ที่ endpoint เดิมอัปเดต record เดิมในที่; direct subscribe ล้าง tombstone ของ endpoint ตนเองและ lineage edges ที่ชี้เข้า/ออกจาก endpoint นั้น; tombstone/lineage เก่ากว่า 7 วันถูกลบใน `mutateState`; dispatch ตรวจ tombstone ก่อนส่งและข้ามถ้าพบ
+- Dispatch เป็น POST เท่านั้น ต้องมี `Authorization: Bearer <PUSH_DISPATCH_SECRET>` (timing-safe) และตอบ 405 Allow: POST สำหรับ method อื่น; อ่าน state ครั้งเดียว ตรวจ record enabled/keys/เวลา local ตาม `timezone` ว่า `>= reminderTime` และ `lastClaimDate !== วันนี้`; ก่อนส่งทุกครั้ง claim แบบ atomic ด้วย `mutateState` (อ่าน state ใหม่ ตรวจ tombstone/record/keys/ยัง due/ยังไม่ถูก claim วันนี้ แล้วตั้ง `lastClaimDate = วันนี้` เขียนด้วย `ifMatch`); ถ้า claim ไม่สำเร็จ/conflict จะไม่ส่ง; budget เป็นเป้าหมายรวม 20 วินาที: เช็กเวลาเหลือก่อน claim/send และก่อนลบ record, send timeout ไม่เกิน 5 วินาทีและ clamp เป็น `min(5000, เวลาเหลือ)`; ถ้าเวลาไม่พอจะหยุดก่อนส่งโดยไม่ claim (หรือ revert claim ที่เพิ่งเขียนถ้าหมดเวลาก่อนส่ง) และคืน `processed`/`remaining`; record ที่ยังไม่ถึงเวลาหรือยังไม่ถูก claim ส่งรอบหน้าได้. หมายเหตุ: ถ้า push ตอบ 404/410 แต่ budget หมด จะนับ `failed` และเลื่อนการลบ record ไปรอบ/วันถัดไป (record ยังมี `lastClaimDate` วันนั้นจึงไม่ส่งซ้ำ); ถ้า revert `lastClaimDate` หลัง claim ล้มเหลว จะคง claim ไว้เท่ากับ at-most-once ข้ามวันนั้น. ส่งผ่าน `web-push` TTL 3600, ลบ record เฉพาะเมื่อ push ตอบ 404/410 (ไม่สร้าง tombstone), error อื่นไม่ลบและไม่ทำให้ batch ล้ม, คืน `{ ok, checked, sent, removed, failed, processed, remaining }` โดยไม่มี endpoint/secret; dispatch ไม่เขียนทับ record นอกจากการตั้ง `lastClaimDate`
+- HTTP response: `sendJson` ตั้ง `res.statusCode = status` เสมอทั้ง Express-style (`res.status().json()`) และ raw Node `http.ServerResponse` (fallback `setHeader` + `end`) เพื่อไม่ให้ error กลายเป็น 200 บน Vercel Node runtime; คง `Content-Type: application/json; charset=utf-8`, `Cache-Control: no-store` และ headers เช่น `Allow`/`Retry-After`
+- At-most-once tradeoff: claim ไม่สำเร็จ = ข้ามไม่ส่ง; ส่งล้มเหลวหลัง claim สำเร็จ = ข้ามถึงวันถัดไป (ไม่ retry วันเดิม) จึงอาจพลาดแจ้งเตือนในวันนั้นเพื่อไม่ให้ส่งซ้ำทุก 15 นาที
+- Deploy config: `vercel.json` ใช้ `npm ci --omit=dev` และกำหนด `functions["api/push/dispatch.js"].maxDuration = 30`; `.vercelignore` ไม่ตัด `package-lock.json`, `package.json`, `api/`, `lib/` แต่ตัด `.github` (workflow ไม่ถูกเสิร์ฟ/อัปโหลดเป็น static output) และ `www/`/tests/docs; workflow ใช้ secret ผ่าน env, `permissions: {}`, `concurrency: { group: push-dispatch, cancel-in-progress: false }`, `timeout-minutes: 5`, `curl --max-time 45` และ POST
+- ข้อจำกัด/ความเสี่ยงที่เหลือ: shared CAS (rate limit, cap, claim, lineage) ต้องพึ่ง conditional write `ifMatch` ของ Vercel Blob ซึ่งยังไม่ทดสอบกับ Blob จริง (โค้ดอ่าน ETag จาก `result.blob.etag` ตาม shape ของ `@vercel/blob@2.9.0` แล้ว แต่ต้องยืนยันบน production); rate limit ไม่ใช่ WAF และ cap 500 ยังถูกถมได้ด้วยหลาย IP ถ้าไม่มี WAF/Turnstile; push ที่ส่งค้างก่อน opt-out อาจถึงเครื่องได้ครั้งหนึ่ง; iPhone/iPad ต้องใช้ iOS 16.4+ และติดตั้ง PWA ที่หน้าจอโฮมก่อนเปิด Push; ต้องมีอินเทอร์เน็ต; GitHub Actions cron อาจคลาดเคลื่อน/ถูกปิดเมื่อ repo ไม่มีกิจกรรม 60 วัน (สั่ง `workflow_dispatch` เองได้); ยังไม่ได้ทดสอบบน iPhone Safari จริง
+- Rollback: ปิด/ถอดปุ่ม Push ฝั่ง client หรือ revert commit งานนี้; ปิด workflow และลบ env/Blob store บน Vercel ได้โดยไม่กระทบข้อมูลเงินเดือนใน localStorage; คีย์ `salary_hub_push_state` และ `salary_hub_push_pending_unsubs` แยกจากข้อมูลเงินเดือนเดิมและลบได้อย่างปลอดภัย
 
 ---
 
@@ -135,7 +162,7 @@ npm test
 
 ## 💾 6. โครงสร้างข้อมูลใน LocalStorage (Data Schema)
 
-ข้อมูลทั้งหมดถูกจัดเก็บไว้ใน LocalStorage ภายใต้คีย์ `salary_hub_data` ในรูปแบบ JSON:
+ข้อมูลเงินเดือน/รายจ่าย/ประวัติ/การตั้งค่า/คำตอบ OT เก็บใน `localStorage` ของเครื่อง (คีย์เดิม เช่น `salary_hub_config`, `salary_hub_expenses`, `salary_hub_history`, `salary_hub_monthly_data`, `salary_hub_ot_prompt_config`, `salary_hub_ot_prompt_log`) ตัวอย่างโครงข้อมูลเงินเดือนในรูปแบบ JSON:
 
 ```json
 {
@@ -186,6 +213,8 @@ npm test
 }
 ```
 
+> **หมายเหตุ Web Push:** สถานะ Push ฝั่ง client เก็บแยกในคีย์ `salary_hub_push_state` (`{ "enabled": true, "endpoint": "https://..." }`) และ outbox คีย์ `salary_hub_push_pending_unsubs` (array ของ endpoint ที่ยัง unsubscribe ไม่สำเร็จ) ไม่ปนกับข้อมูลเงินเดือน; เซิร์ฟเวอร์ Vercel เก็บสถานะทั้งหมดใน private Blob ไฟล์เดียว `salaryhub/push/state.json` (`{ version: 1, subs: { <hash>: { endpoint, expirationTime, keys.p256dh, keys.auth, reminderTime, timezone, enabled, createdAt, updatedAt, lastClaimDate } }, tombstones: { <hash>: revokedAtISO }, lineage: { <oldHash>: { newHash, createdAt } }, rateLimits: { "<scope>:<sha256(ip)>": { windowStart, count } } }`) ไม่มีข้อมูลเงินเดือน/รายจ่าย/คำตอบ OT และไม่เก็บ raw IP
+
 ---
 
 ## 🛠️ 7. สิ่งที่ควรทำต่อ / Roadmap ที่แนะนำสำหรับผู้พัฒนารายต่อไป
@@ -202,7 +231,7 @@ npm test
 
 ### 3. ยกระดับระบบจัดการกะและการทำงาน (Shift Management)
 - [ ] รองรับการตั้งเวลากะแบบกำหนดเองหลายกะ (เช่น กะเช้า, กะบ่าย, กะดึก, กะพิเศษ) พร้อมเรทค่ากะที่ต่างกัน
-- [ ] ระบบแจ้งเตือนบันทึกเวลาทำงานรายวันผ่าน Web Push Notifications (PWA Notifications)
+- [x] ระบบแจ้งเตือนบันทึกเวลาทำงานรายวันผ่าน Web Push Notifications (ทำใน working tree แล้ว: client UI + SW v60 + Vercel Functions + private Blob + GitHub Actions dispatch; เหลือตั้ง env/Blob/GitHub secret, deploy และทดสอบบน iPhone 16.4+ standalone จริง)
 
 ### 4. การจัดการภาษีขั้นสูง (Advanced Tax Planning)
 - [ ] เพิ่มแบบฟอร์มกรอกรายการลดหย่อนภาษีเพิ่มเติม เช่น ดอกเบี้ยกู้บ้าน, ประกันชีวิต, ประกันสุขภาพ, กองทุน SSF / RMF / Thai ESG
@@ -213,7 +242,10 @@ npm test
 
 1. **ห้ามเก็บ PIN แบบ Plain Text:** รหัส PIN ต้องผ่านการ Hash ด้วย `SHA-256` ก่อนบันทึกลง `config.pinHash` เสมอ
 2. **การอัปเดต Service Worker (`sw.js`):** เมื่อมีการแก้ไขโค้ด `style.css` หรือ `app.js` ให้เปลี่ยนเลข `CACHE_NAME` ใน `sw.js` (เช่น `salaryhub-v1.1.0`) เพื่อให้ผู้ใช้ได้รับไฟล์เวอร์ชันล่าสุดทันที
-3. **การทดสอบก่อน Deploy:** ทุกครั้งที่มีการแก้ไขสูตรคำนวณ ต้องรันคำสั่ง `npm test` เพื่อให้มั่นใจว่าไม่มี Regression ต่อสูตรคำนวณเดิม
+3. **การทดสอบก่อน Deploy:** ทุกครั้งที่มีการแก้ไขสูตรคำนวณ ต้องรันคำสั่ง `npm test` (7 ชุด) และ `npm run test:all` (11 ชุด) เพื่อให้มั่นใจว่าไม่มี Regression ต่อสูตรคำนวณเดิม
+4. **Web Push Secrets:** ห้ามเก็บ `VAPID_PRIVATE_KEY`, `PUSH_DISPATCH_SECRET`, `BLOB_READ_WRITE_TOKEN` หรือ private key จริงใน repo/เอกสาร/เทสต์; ตั้งเป็น env บน Vercel และ GitHub Actions secret เท่านั้น และต้องตั้ง `PUSH_DISPATCH_SECRET` ให้ตรงกันทั้งสองฝั่ง
+5. **ขอบเขตข้อมูล Web Push:** API ต้อง validate input เข้ม (allowlist host push service, HTTPS, key bytes, expiration, `enabled: true` เท่านั้น), เก็บ Blob แบบ private ไฟล์เดียว `salaryhub/push/state.json` (subs + lastClaimDate + tombstones + lineage + rateLimits แบบ hashed IP), ใช้ CAS `ifMatch` จาก ETag `result.blob.etag` กับทุกการเขียน state เดิม, dispatch ใช้ timing-safe Bearer auth, POST เท่านั้น และไม่คืน endpoint/secret ใน response; ฝั่ง client ส่งเฉพาะ push subscription/เวลา/timezone/สถานะ ห้ามส่งข้อมูลเงินเดือน รายจ่าย ประวัติ หรือคำตอบ OT
+6. **ข้อจำกัด Web Push:** iPhone/iPad ต้องใช้ iOS 16.4+ และติดตั้ง PWA ที่หน้าจอโฮมก่อนเปิด Push; ต้องมีอินเทอร์เน็ต; shared CAS/rate limit ต้องพึ่ง conditional write `ifMatch` ของ Vercel Blob ซึ่งยังไม่ทดสอบกับ Blob จริงและไม่ใช่ WAF (ใช้ Vercel Firewall/WAF เพิ่มได้); cap 500 ยังถูกถมได้ด้วยหลาย IP ถ้าไม่มี WAF/Turnstile; `lastClaimDate` ให้ at-most-once (claim ไม่สำเร็จไม่ส่ง, ส่งล้มหลัง claim ข้ามถึงวันถัดไป); push ที่ส่งค้างก่อน opt-out อาจถึงเครื่องได้ครั้งหนึ่ง; ยังไม่ทดสอบ Vercel Blob/serverless จริงและ iPhone จริง
 
 ---
 

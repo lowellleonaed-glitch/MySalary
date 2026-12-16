@@ -1343,6 +1343,35 @@
                                     </button>
                                 </div>
                             </div>
+                            <div class="settings-subgroup" id="pushNotificationSubgroup">
+                                <div class="rates-group-title">
+                                    <i data-lucide="bell"></i>
+                                    <span>แจ้งเตือนนอกแอป (Push)</span>
+                                </div>
+                                <div class="glass-card push-settings-card">
+                                    <div class="push-settings-head">
+                                        <div>
+                                            <div class="push-settings-title">แจ้งเตือนแม้ไม่ได้เปิดแอป</div>
+                                            <div class="push-settings-desc">ต้องเชื่อมต่ออินเทอร์เน็ตและอนุญาตการแจ้งเตือนบนอุปกรณ์นี้ ระบบส่งเฉพาะข้อมูลการสมัครรับแจ้งเตือน เวลา และ timezone เท่านั้น ไม่ส่งข้อมูลเงินเดือน</div>
+                                        </div>
+                                        <span class="pin-status-pill" id="pushStatusPill">
+                                            <span class="status-indicator"></span>
+                                            <span id="pushStatusLabel">ปิดอยู่</span>
+                                        </span>
+                                    </div>
+                                    <p class="push-status-text" id="pushStatusText">แจ้งเตือนนอกแอปจะส่งแม้ไม่ได้เปิดแอป แต่ต้องมีอินเทอร์เน็ต</p>
+                                    <div class="push-actions-grid">
+                                        <button type="button" class="btn btn-primary btn-sm" id="btnTogglePush" aria-pressed="false">
+                                            <i data-lucide="bell"></i>
+                                            <span id="pushToggleLabel">เปิดแจ้งเตือนนอกแอป</span>
+                                        </button>
+                                        <button type="button" class="btn btn-secondary btn-sm" id="btnTestPushNotification" disabled>
+                                            <i data-lucide="send"></i>
+                                            <span>ทดสอบแจ้งเตือนนอกแอป</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
 
                             <div class="pin-actions-grid" style="margin-top: 12px;">
                                 <button type="button" class="btn btn-primary" id="btnTestOtPrompt">
