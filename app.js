@@ -992,8 +992,10 @@ function renderSalaryTable() {
 
     // 2. Render Mobile Cards
     if (mobileContainer) {
-        mobileContainer.innerHTML = items.map(item => `
-            <div class="salary-card-item">
+        mobileContainer.innerHTML = items.map(item => {
+            const hasVal = item.val > 0;
+            return `
+            <div class="salary-card-item ${hasVal ? 'has-value' : 'is-zero'}">
                 <div class="salary-card-head">
                     <div class="salary-item-icon">
                         <i data-lucide="${item.icon}"></i>
@@ -1005,10 +1007,12 @@ function renderSalaryTable() {
                     <span class="salary-item-rate">${item.rate}</span>
                 </div>
                 <div class="salary-card-foot">
+                    <span class="salary-foot-label">รวม</span>
                     <span class="salary-item-amount">฿${item.val.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
             </div>
-        `).join('');
+        `;
+        }).join('');
     }
 
     // 3. Update Total Revenue

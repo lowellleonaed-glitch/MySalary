@@ -8,8 +8,8 @@
     "cap:sync": "npm run build && npx cap sync",
     "dev": "npx serve . -l 3000",
     "start": "npx serve . -l 3000",
-    "test": "node tests/phase1-regression.test.js && node tests/phase2-regression.test.js && node tests/phase3-regression.test.js && node tests/pwa-pin-regression.test.js && node tests/new-features.test.js",
-    "test:all": "node tests/phase1-regression.test.js && node tests/phase2-regression.test.js && node tests/phase2-dataflow.test.js && node tests/phase3-regression.test.js && node tests/phase3-dataflow.test.js && node tests/delete-expense-regression.test.js && node tests/expense-input-focus-regression.test.js && node tests/pwa-pin-regression.test.js && node tests/new-features.test.js",
+    "test": "node tests/phase1-regression.test.js && node tests/phase2-regression.test.js && node tests/phase3-regression.test.js && node tests/pwa-pin-regression.test.js && node tests/new-features.test.js && node tests/salary-ui-regression.test.js",
+    "test:all": "node tests/phase1-regression.test.js && node tests/phase2-regression.test.js && node tests/phase2-dataflow.test.js && node tests/phase3-regression.test.js && node tests/phase3-dataflow.test.js && node tests/delete-expense-regression.test.js && node tests/expense-input-focus-regression.test.js && node tests/pwa-pin-regression.test.js && node tests/new-features.test.js && node tests/salary-ui-regression.test.js",
     "icons:gen": "node scripts/generate-icons.js"
   },
   "keywords": [

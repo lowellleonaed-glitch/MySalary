@@ -2,6 +2,20 @@
 
 ---
 
+## 📅 2026-12-16 (iteration)
+* **คำสั่ง:** เจ้าของสั่ง "ทำงานค้างให้เสร็จก่อน" เก็บงานค้างรอบ UI ล่าสุดในแท็บเงินเดือนให้เสร็จสมบูรณ์และพร้อมส่งตรวจ
+* **สิ่งที่ทำ:**
+  - ตรวจ diff ค้าง 4 ไฟล์ (`app.js`, `index.html`, `style.css`, `sw.js`) ให้ markup/CSS/JS ตรงกันทั้ง dark และ light theme: การ์ดรวมยอดรายรับ (`salary-total-card` / `#tableTotalRevenue`) อยู่เหนือการ์ดมือถือและตาราง, การ์ดเงินเดือนบนมือถือใช้ `.has-value` เมื่อยอดมากกว่า 0 และ `.is-zero` เมื่อยอดเป็น 0 พร้อม footer ป้าย "รวม"
+  - ตรวจแล้วไม่พบ id ซ้ำ, `#tableTotalRevenue` มีเพียงจุดเดียวและยังอัปเดตค่าจาก `calculations.totalRevenue`, asset ใน `sw.js` ครบทั้ง root และ `www/`
+  - เพิ่ม `tests/salary-ui-regression.test.js` ครอบลำดับการ์ดรวมยอดก่อนการ์ดมือถือ/ตาราง, การ render จริงผ่าน VM (สถานะ `has-value`/`is-zero`, footer รวม, จำนวนแถวตาราง, การอัปเดต `#tableTotalRevenue` รวมถึงกรณีเป็นศูนย์), กฎ CSS ของทั้งสองสถานะและทั้งสองธีม, ความตรงกันของ `CACHE_NAME` ระหว่าง root กับ `www` และ asset ที่ระบุใน `sw.js` มีอยู่จริง
+  - ผูกเทสต์ใหม่เข้ากับ `npm test` และ `npm run test:all`; build `www/` ด้วย `npm run build` ให้ตรงกับ root
+  - อัปเดต `PROGRESS.md` และ `README.md` ให้ตรงกับโค้ดปัจจุบัน (cache `salaryhub-v58`, จำนวนชุดเทสต์, ไม่มี Savings Goal tracker แล้ว)
+  - แก้ตาม Audit notes (PASS-WITH-NOTES): เพิ่ม guard ใน `tests/salary-ui-regression.test.js` ให้ตรวจ `www/` เฉพาะเมื่อมีโฟลเดอร์ที่ build แล้ว (ถ้าไม่มีจะพิมพ์ข้อความ SKIP ชัดเจนโดยยังตรวจ root ตามปกติ แต่ถ้ามี `www/` ต้องมีองค์ประกอบครบ โดยไฟล์หลัก 6 ไฟล์ (`index.html`, `app.js`, `style.css`, `sw.js`, `manifest.json`, `manifest.webmanifest`) ต้องตรงกับ root ทุกไฟล์ และ asset อื่นที่อ้างอิงใน `sw.js` ต้องมีอยู่จริงครบทั้ง root และ `www/`); เปิดให้ `.salary-item-badge` wrap ได้ในการ์ดมือถือ 2 คอลัมน์ (`.salary-card-body` `flex-wrap: wrap`, badge `white-space: normal` + `overflow-wrap: anywhere` + `min-width: 0`) เพื่อให้ข้อความ "ลาครึ่งวัน N วัน หัก ฿..." แสดงครบ; ลบ opacity ซ้อนของ `.salary-card-item.is-zero` และ `.salary-item-amount` แล้วใช้สี `--text-muted` + น้ำหนัก 500 แทน ทำให้คอนทราสต์ยอดเงิน zero ผ่าน WCAG AA (light 5.20:1, dark 6.42:1 ขั้นต่ำ); ปรับเทสต์ CSS เป็นการตรวจเชิงความหมาย (rule ของ state/ธีม, ลำดับ light override, คุณสมบัติสำคัญ, คอนทราสต์ที่คำนวณจริง, badge wrap) แทนการล็อกค่าสี/เงา/px
+* **ไฟล์ที่แก้ไข:** `app.js` (ค้างเดิม), `index.html` (ค้างเดิม), `style.css` (ค้างเดิม + แก้ตาม Audit notes), `sw.js` (ค้างเดิม), `tests/salary-ui-regression.test.js`, `package.json`, `WORK_LOG.md`, `PROGRESS.md`, `README.md`, `www/` (build)
+* **สถานะ:** เรียบร้อย พร้อมส่งตรวจ (ยังไม่ commit; ยังไม่ได้ทดสอบมือบน iPhone Safari)
+
+---
+
 ## 📅 2026-11-15 (iteration)
 * **คำสั่ง:** ปรับการ์ดสรุปรายปีให้คล้ายรายการบันทึกรายเดือน / ตัดปุ่ม +/- ออก (โอทีเพิ่มที่ปฏิทินโอทีเท่านั้น) / ลบปุ่ม mobile top bar / ออกแบบการ์ดเงินเดือนใหม่ / ลบข้อความในวงเล็บของชื่อรายการ / จัดโครงสร้างภายใน `app.js`
 * **สิ่งที่ทำ:**
