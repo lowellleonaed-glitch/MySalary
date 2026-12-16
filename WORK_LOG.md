@@ -2,6 +2,19 @@
 
 ---
 
+## 📅 2026-12-16 (iteration: production dispatch 500 ESM web-push fix round 8)
+* **คำสั่ง:** Ledger แจ้ง weak-ETag fix commit `1760ba7` deploy production แล้ว และ smoke CAS กับ Vercel Blob จริงผ่านทั้งหมด (subscribe C 200, subscribe ซ้ำ 200, resubscribe C→D 200, test D 502 fake FCM, unsubscribe D 200/ซ้ำ 200, subscribe หลัง tombstone 200, unsubscribe 200) แต่ GitHub Actions workflow_dispatch จริงเรียก POST /api/push/dispatch ได้ 500 internal_error (curl exit 22); สาเหตุ `web-push@4.0.0` เป็น ESM package แต่โค้ดใช้ `require('web-push')` บน Vercel Node 26; แก้ minimal ใน working tree ห้าม commit/push/deploy เอง
+* **สิ่งที่ทำ:**
+  - `lib/push.js`: เพิ่ม `async function loadWebPush(options = {})` คืน `options.webpush` ถ้ามี, ไม่งั้นเรียก loader (`options.loadWebPush` ถ้า inject หรือ `() => import('web-push')` literal เพื่อให้ bundler/trace จับได้), รองรับทั้ง named ESM export `sendNotification` และ `.default`, ตรวจว่ามี `sendNotification` เป็น function ไม่งั้น throw `webpush_unavailable`; export helper
+  - `createTestNotificationHandler`: เปลี่ยนเป็น `const webpush = await loadWebPush(options); await sendPushNotification(webpush, ...)` ภายใน try/catch เดิม → โหลดล้มได้ 502 `push_failed` เหมือนเดิม
+  - `createDispatchHandler`: ย้ายการโหลดเป็น `webpush = await loadWebPush(options)` หลังตรวจ method/secret/auth/env/blob/vapid ผ่านแล้ว (ข้อผิดพลาดก่อนหน้า 405/401/503 คงเดิม), ถ้าโหลดล้มตอบ 500 `internal_error`; ลบ `require('web-push')` ออกทั้ง 2 จุด (ไม่เหลือใน `lib/push.js`)
+  - `tests/web-push.test.js`: เพิ่มเทสต์ `loadWebPush`: inject `options.webpush` คืนตรง object เดิม, `import('web-push')` จริงคืน object มี `sendNotification`/`generateRequestDetails` เป็น function, default export fallback, module ไม่มี `sendNotification` reject, loader throw; test handler ใช้ `options.loadWebPush` ส่งผ่าน fake webpush ได้ 200, loader ล้มได้ 502 + record คงอยู่; dispatch ใช้ default dynamic import กับ state ว่างได้ 200 ไม่ throw, loader ล้มได้ 500 หลัง auth ผ่าน, และ method/auth/config errors เกิดก่อนเรียก loader; เพิ่ม config assert ไม่มี `require('web-push')` และมี `import('web-push')` + `loadWebPush(options)`
+  - Docs: `docs/HANDOVER.md`, `README.md`, `PROGRESS.md`, `WORK_LOG.md` บันทึกสาเหตุ production dispatch 500 (ESM web-push บน Node 26), วิธี dynamic import, ผล smoke CAS จริงที่ผ่านบน `1760ba7`, และสถานะ working-tree fix นี้ยังไม่ commit/push/deploy (ต้อง redeploy แล้ว rerun workflow_dispatch)
+* **ไฟล์ที่แก้ไข:** `lib/push.js`, `tests/web-push.test.js`, `docs/HANDOVER.md`, `README.md`, `PROGRESS.md`, `WORK_LOG.md` (`app.js`/`sw.js`/API wrappers/www ไม่แก้; `www/` build sync, cache คง `salaryhub-v60`)
+* **สถานะ:** แก้ใน working tree แล้ว ยังไม่ commit/push/deploy; รอ Ledger push/deploy แล้วรัน workflow_dispatch ยืนยัน 200 + ทดสอบ iPhone จริง
+
+---
+
 ## 📅 2026-12-16 (iteration: production smoke weak-ETag fix round 7)
 * **คำสั่ง:** Ledger แจ้ง owner อนุมัติ deploy, push commit `bff4ffe` + deploy production + ตั้ง Vercel Blob/env/GitHub secret แล้ว smoke test กับ Vercel Blob จริงพบ BUG: หลังสร้าง state ครั้งแรก ทุก CAS write ได้ 503 busy เพราะ GET ETag เป็น weak `W/"<hash>"` แต่ PUT `ifMatch` ต้องใช้ strong `"<hash>"` (weak ได้ 412); แก้ minimal ใน working tree ห้าม commit/push/deploy เอง
 * **สิ่งที่ทำ:**

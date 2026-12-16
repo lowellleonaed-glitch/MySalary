@@ -1631,6 +1631,65 @@ async function runMain() {
         // Rate limit increments happen in single state and test does not store data beyond state blob.
         assert.equal(fake.files.size, 1);
         console.log('OK test notification handler (enabled-only 404, tombstone 404, success payload, 502 failure keeps record, bounded timeout, validation, 405/503) verified');
+
+        // web-push 4.x is ESM ("type":"module"); require('web-push') fails on Vercel Node 26, so handlers load it via dynamic import().
+        const fakeWebpush = makeWebpush();
+        assert.equal(await push.loadWebPush({ webpush: fakeWebpush }), fakeWebpush, 'injected options.webpush returned as-is');
+        const realWebpush = await push.loadWebPush({});
+        assert.equal(typeof realWebpush.sendNotification, 'function', 'real dynamic import("web-push") exposes sendNotification');
+        assert.equal(typeof realWebpush.generateRequestDetails, 'function', 'real dynamic import("web-push") exposes named ESM exports');
+        await assert.rejects(() => push.loadWebPush({ loadWebPush: async () => ({}) }), /webpush_unavailable/, 'module without sendNotification must fail');
+        await assert.rejects(() => push.loadWebPush({ loadWebPush: async () => { throw new Error('esm load failed'); } }), /esm load failed/);
+        const defaultShim = { sendNotification: async () => {} };
+        assert.equal(await push.loadWebPush({ loadWebPush: async () => ({ default: defaultShim }) }), defaultShim, 'default export fallback supported');
+
+        const loadedWebpush = makeWebpush();
+        const loaderFake = makeFake(stateFromRecords(makeRecord(ENDPOINT_A)));
+        const viaLoader = await invoke(push.createTestNotificationHandler(handlerArgs(loaderFake, {
+            loadWebPush: async () => loadedWebpush
+        })), { body: { endpoint: ENDPOINT_A } });
+        assert.equal(viaLoader.status, 200);
+        assert.deepEqual(viaLoader.json, { ok: true, sent: 1 });
+        assert.equal(loadedWebpush.calls.length, 1);
+        assert.equal(loadedWebpush.calls[0].subscription.endpoint, ENDPOINT_A);
+
+        const loaderFailFake = makeFake(stateFromRecords(makeRecord(ENDPOINT_A)));
+        const loaderFail = await invoke(push.createTestNotificationHandler(handlerArgs(loaderFailFake, {
+            loadWebPush: async () => { throw new Error('cannot import web-push'); }
+        })), { body: { endpoint: ENDPOINT_A } });
+        assert.equal(loaderFail.status, 502);
+        assert.deepEqual(loaderFail.json, { ok: false, error: 'push_failed' });
+        assert.ok(loaderFailFake.readState().subs[push.hashEndpoint(ENDPOINT_A)], 'loader failure keeps stored record');
+
+        const emptyDispatchFake = makeFake();
+        const defaultLoaderRes = await invoke(push.createDispatchHandler({
+            blob: emptyDispatchFake.api, env: freshEnv(), now: () => NOW
+        }), { method: 'POST', headers: AUTH_HEADER });
+        assert.equal(defaultLoaderRes.status, 200, 'dispatch with default dynamic import loader must not throw');
+        assert.deepEqual(defaultLoaderRes.json, { ok: true, checked: 0, sent: 0, removed: 0, failed: 0, processed: 0, remaining: 0 });
+
+        let loadCalls = 0;
+        const failingLoader = async () => {
+            loadCalls += 1;
+            throw new Error('ESM load failed');
+        };
+        const guardedDispatch = push.createDispatchHandler({
+            blob: emptyDispatchFake.api, env: freshEnv(), loadWebPush: failingLoader
+        });
+        assert.equal((await invoke(guardedDispatch, { method: 'GET', headers: AUTH_HEADER })).status, 405);
+        assert.equal((await invoke(guardedDispatch, { method: 'POST' })).status, 401);
+        assert.equal((await invoke(guardedDispatch, { method: 'POST', headers: { Authorization: 'Bearer wrong' } })).status, 401);
+        assert.equal(loadCalls, 0, 'dispatch must not load web-push before method/auth checks pass');
+        const loadFailDispatch = await invoke(guardedDispatch, { method: 'POST', headers: AUTH_HEADER });
+        assert.equal(loadFailDispatch.status, 500);
+        assert.deepEqual(loadFailDispatch.json, { ok: false, error: 'internal_error' });
+        assert.equal(loadCalls, 1);
+        const noConfigDispatch = push.createDispatchHandler({
+            blob: emptyDispatchFake.api, env: freshEnv({ BLOB_READ_WRITE_TOKEN: '' }), loadWebPush: failingLoader
+        });
+        assert.equal((await invoke(noConfigDispatch, { method: 'POST', headers: AUTH_HEADER })).status, 503);
+        assert.equal(loadCalls, 1, 'dispatch config 503 must happen before loading web-push');
+        console.log('OK web-push ESM dynamic import loader: injected option, real import() resolves sendNotification, default fallback, test loader-fail 502, dispatch loader-fail 500 after auth/config verified');
     }
 
     // ------------------------------------------------------------------
@@ -3774,6 +3833,9 @@ async function runMain() {
         assert.match(libCode, /ifMatch:\s*strongEtag/, 'state overwrites must use strong ifMatch ETag CAS');
         assert.match(libCode, /normalizeStrongEtag/, 'weak Vercel Blob GET ETags must be normalized to strong before ifMatch');
         assert.match(libCode, /replace\(\/\^W\\\/\/i,\s*''\)/, 'weak ETag W/ prefix must be stripped');
+        assert.equal(libCode.includes("require('web-push')") || libCode.includes('require("web-push")'), false, 'must not require() the ESM web-push package');
+        assert.match(libCode, /import\('web-push'\)/, 'web-push must be loaded with dynamic import()');
+        assert.match(libCode, /loadWebPush\(options\)/, 'test and dispatch handlers must use the async loadWebPush helper');
         assert.match(libCode, /allowOverwrite:\s*false/);
         assert.match(libCode, /allowOverwrite:\s*true/);
         assert.equal(libCode.includes('lastNotifiedDate'), false, 'records must not store lastNotifiedDate');
