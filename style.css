@@ -5433,3 +5433,797 @@ body.modal-open {
     flex-shrink: 0;
 }
 
+
+/* ==========================================================================
+   OT reminder settings page (redesigned, mobile-first)
+   ========================================================================== */
+#otPromptSettingsPanel {
+    width: 100%;
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 16px 14px 20px;
+    overflow: visible;
+}
+
+#otPromptSettingsPanel .ot-page-header {
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+#otPromptSettingsPanel .settings-back-btn {
+    min-height: 44px;
+    padding: 8px 12px 8px 8px;
+    margin-left: 0;
+    border-radius: 10px;
+}
+
+#otPromptSettingsPanel .settings-back-btn:focus-visible {
+    outline: 2px solid var(--income-color);
+    outline-offset: 2px;
+}
+
+#otPromptSettingsPanel .ot-page-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+#otPromptSettingsPanel .settings-page-title-wrap {
+    gap: 10px;
+    min-width: 0;
+}
+
+#otPromptSettingsPanel .ot-page-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+}
+
+#otPromptSettingsPanel .ot-page-title {
+    margin: 0;
+    font-size: 20px;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: -0.3px;
+    color: var(--text-primary);
+}
+
+#otPromptSettingsPanel .ot-header-pill {
+    margin-left: 0;
+    min-height: 30px;
+    padding: 5px 11px;
+    font-size: 12.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+#otPromptSettingsPanel .ot-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+/* Status pills scoped for readable contrast in both themes */
+#otPromptSettingsPanel .pin-status-pill {
+    margin-left: 0;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--text-secondary);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    font-size: 12.5px;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+#otPromptSettingsPanel .pin-status-pill.active {
+    background: rgba(0, 245, 212, 0.14);
+    color: var(--income-color);
+    border-color: rgba(0, 245, 212, 0.35);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .pin-status-pill {
+    background: #f1f5f9;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .pin-status-pill.active {
+    background: #ccfbf1;
+    color: #0f5f54;
+    border-color: #5eead4;
+}
+
+/* Cards */
+#otPromptSettingsPanel .ot-summary-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, rgba(0, 245, 212, 0.10), rgba(10, 132, 255, 0.10));
+    border: 1px solid rgba(0, 245, 212, 0.22);
+    box-shadow: none;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-summary-card {
+    background: linear-gradient(135deg, #f0fdfa, #eff6ff);
+    border-color: #ccfbf1;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+#otPromptSettingsPanel .ot-summary-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+#otPromptSettingsPanel .ot-summary-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: rgba(0, 245, 212, 0.14);
+    color: var(--income-color);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-summary-icon {
+    background: #ccfbf1;
+    color: #0f5f54;
+}
+
+#otPromptSettingsPanel .ot-summary-icon i,
+#otPromptSettingsPanel .ot-summary-icon svg {
+    width: 17px;
+    height: 17px;
+}
+
+#otPromptSettingsPanel .ot-summary-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+}
+
+#otPromptSettingsPanel .ot-summary-label {
+    font-size: 12px;
+    line-height: 1.3;
+    color: var(--text-muted);
+}
+
+#otPromptSettingsPanel .ot-summary-value {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--text-primary);
+}
+
+#otPromptSettingsPanel .ot-summary-divider {
+    height: 1px;
+    background: var(--panel-border);
+}
+
+#otPromptSettingsPanel .ot-summary-note {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text-secondary);
+}
+
+#otPromptSettingsPanel .ot-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid var(--panel-border);
+    box-shadow: none;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-card {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+/* Section headings */
+#otPromptSettingsPanel .ot-section-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+#otPromptSettingsPanel .ot-section-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: rgba(10, 132, 255, 0.12);
+    color: #38bdf8;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-section-icon {
+    background: #e0f2fe;
+    color: #0369a1;
+}
+
+#otPromptSettingsPanel .ot-section-icon i,
+#otPromptSettingsPanel .ot-section-icon svg {
+    width: 18px;
+    height: 18px;
+}
+
+#otPromptSettingsPanel .ot-section-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+#otPromptSettingsPanel .ot-section-copy h3 {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--text-primary);
+}
+
+#otPromptSettingsPanel .ot-section-copy p {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+
+#otPromptSettingsPanel .ot-push-head {
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+#otPromptSettingsPanel .ot-push-head .ot-status-pill {
+    margin-left: auto;
+}
+
+#otPromptSettingsPanel .ot-status-pill {
+    margin-left: auto;
+}
+
+/* Rows, switch, time input */
+#otPromptSettingsPanel .ot-setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 56px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1px solid var(--panel-border);
+    background: rgba(13, 17, 28, 0.45);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-setting-row {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+}
+
+#otPromptSettingsPanel .ot-row-label {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: pointer;
+}
+
+#otPromptSettingsPanel .ot-row-title {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--text-primary);
+}
+
+#otPromptSettingsPanel .ot-row-sub {
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--text-muted);
+}
+
+#otPromptSettingsPanel .ot-time-row {
+    flex-wrap: wrap;
+}
+
+#otPromptSettingsPanel .ot-time-input {
+    width: 118px;
+    min-height: 44px;
+    flex-shrink: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    text-align: center;
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--text-primary);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-time-input {
+    background: #ffffff;
+    border-color: #cbd5e1;
+    color: #0f172a;
+}
+
+#otPromptSettingsPanel .ot-switch {
+    position: relative;
+    width: 52px;
+    height: 44px;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+#otPromptSettingsPanel .ot-switch input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    z-index: 2;
+    cursor: pointer;
+}
+
+#otPromptSettingsPanel .ot-switch-track {
+    position: relative;
+    width: 48px;
+    height: 28px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.35);
+    border: 1px solid var(--panel-border);
+    transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+#otPromptSettingsPanel .ot-switch-track::after {
+    content: "";
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    transition: transform 0.18s ease;
+}
+
+#otPromptSettingsPanel .ot-switch input:checked + .ot-switch-track {
+    background: var(--income-gradient);
+    border-color: transparent;
+}
+
+#otPromptSettingsPanel .ot-switch input:checked + .ot-switch-track::after {
+    transform: translateX(20px);
+}
+
+#otPromptSettingsPanel .ot-switch input:focus-visible + .ot-switch-track {
+    outline: 2px solid var(--income-color);
+    outline-offset: 3px;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-switch-track {
+    background: #cbd5e1;
+    border-color: #94a3b8;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-switch input:checked + .ot-switch-track {
+    background: var(--income-gradient);
+    border-color: transparent;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-switch input:focus-visible + .ot-switch-track {
+    outline-color: #0f766e;
+}
+
+/* Collapsible help */
+#otPromptSettingsPanel .ot-help-details {
+    border-top: 1px solid var(--panel-border);
+    padding-top: 6px;
+    font-size: 12.5px;
+    color: var(--text-muted);
+}
+
+#otPromptSettingsPanel .ot-help-details summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-secondary);
+    list-style: none;
+}
+
+#otPromptSettingsPanel .ot-help-details summary::-webkit-details-marker {
+    display: none;
+}
+
+#otPromptSettingsPanel .ot-help-details summary::after {
+    content: "+";
+    margin-left: auto;
+    font-size: 16px;
+    line-height: 1;
+    color: var(--text-muted);
+}
+
+#otPromptSettingsPanel .ot-help-details[open] summary::after {
+    content: "−";
+}
+
+#otPromptSettingsPanel .ot-help-details summary i,
+#otPromptSettingsPanel .ot-help-details summary svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
+#otPromptSettingsPanel .ot-help-details p {
+    margin: 0 0 4px;
+    line-height: 1.5;
+    color: var(--text-muted);
+}
+
+/* Push controls */
+#otPromptSettingsPanel .ot-push-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#otPromptSettingsPanel .ot-main-btn,
+#otPromptSettingsPanel .ot-secondary-btn,
+#otPromptSettingsPanel .ot-ghost-btn {
+    height: auto;
+    min-height: 46px;
+    padding: 10px 14px;
+    border-radius: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 600;
+    line-height: 1.25;
+    white-space: normal;
+    text-align: center;
+    box-shadow: none;
+    transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
+}
+
+#otPromptSettingsPanel .ot-main-btn {
+    width: 100%;
+    min-height: 48px;
+}
+
+#otPromptSettingsPanel .ot-main-btn i,
+#otPromptSettingsPanel .ot-main-btn svg,
+#otPromptSettingsPanel .ot-secondary-btn i,
+#otPromptSettingsPanel .ot-secondary-btn svg,
+#otPromptSettingsPanel .ot-ghost-btn i,
+#otPromptSettingsPanel .ot-ghost-btn svg {
+    width: 17px;
+    height: 17px;
+    flex-shrink: 0;
+}
+
+#otPromptSettingsPanel .btn:focus-visible {
+    outline: 2px solid var(--income-color);
+    outline-offset: 2px;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .btn:focus-visible {
+    outline-color: #0f766e;
+}
+
+#otPromptSettingsPanel .ot-main-btn:disabled,
+#otPromptSettingsPanel .ot-secondary-btn:disabled {
+    opacity: 0.62;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+    filter: none;
+}
+
+#otPromptSettingsPanel .ot-secondary-btn {
+    width: 100%;
+    background: transparent;
+    color: var(--income-color);
+    border: 1.5px solid rgba(0, 245, 212, 0.45);
+}
+
+#otPromptSettingsPanel .ot-secondary-btn:hover:not(:disabled) {
+    background: rgba(0, 245, 212, 0.10);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-secondary-btn {
+    color: #0f5f54;
+    border-color: #0f766e;
+    background: #f8fafc;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-secondary-btn:hover:not(:disabled) {
+    background: #f0fdfa;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-secondary-btn:disabled {
+    color: #475569;
+    border-color: #94a3b8;
+    background: #f1f5f9;
+    opacity: 1;
+}
+
+/* Enabled toggle switches to .btn-secondary; keep it clearly outlined on white cards in light mode */
+[data-theme="light"] #otPromptSettingsPanel .ot-main-btn.btn-secondary {
+    background: #f1f5f9;
+    border: 1.5px solid #64748b;
+    color: #0f172a;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-main-btn.btn-secondary:hover:not(:disabled) {
+    background: #e2e8f0;
+    border-color: #475569;
+    color: #0f172a;
+    box-shadow: 0 2px 4px rgba(15, 23, 42, 0.10);
+}
+
+#otPromptSettingsPanel .ot-disabled-hint {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: #fdba74;
+    background: rgba(251, 146, 60, 0.12);
+    border: 1px solid rgba(251, 146, 60, 0.25);
+}
+
+#otPromptSettingsPanel .ot-disabled-hint[hidden] {
+    display: none;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-disabled-hint {
+    color: #9a3412;
+    background: #fff7ed;
+    border-color: #fed7aa;
+}
+
+#otPromptSettingsPanel .push-status-text {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--panel-border);
+    background: var(--hover-overlay);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-secondary);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .push-status-text {
+    background: #f8fafc;
+    border-color: #e2e8f0;
+    color: #334155;
+}
+
+#otPromptSettingsPanel .ot-privacy-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+    color: var(--text-muted);
+}
+
+#otPromptSettingsPanel .ot-privacy-note i,
+#otPromptSettingsPanel .ot-privacy-note svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    margin-top: 1px;
+    color: var(--income-color);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-privacy-note i,
+[data-theme="light"] #otPromptSettingsPanel .ot-privacy-note svg {
+    color: #0f5f54;
+}
+
+/* Today status + secondary test actions */
+#otPromptSettingsPanel .ot-tools-card {
+    gap: 10px;
+}
+
+#otPromptSettingsPanel .ot-today-info {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+#otPromptSettingsPanel .ot-tools-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+#otPromptSettingsPanel .ot-today-date {
+    font-size: 12.5px;
+    line-height: 1.35;
+    color: var(--text-muted);
+}
+
+#otPromptSettingsPanel .ot-today-status {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--text-primary);
+}
+
+#otPromptSettingsPanel .ot-today-answer.is-yes {
+    color: #30d158;
+    font-weight: 600;
+}
+
+#otPromptSettingsPanel .ot-today-answer.is-no {
+    color: var(--text-secondary);
+    font-weight: 600;
+}
+
+#otPromptSettingsPanel .ot-today-answer.is-waiting {
+    color: #ff9f0a;
+    font-weight: 500;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-today-answer.is-yes {
+    color: #15803d;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-today-answer.is-waiting {
+    color: #b45309;
+}
+
+#otPromptSettingsPanel .ot-tools-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+#otPromptSettingsPanel .ot-ghost-btn {
+    flex: 1 1 130px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: transparent;
+    border: 1px solid transparent;
+    color: var(--text-secondary);
+    font-size: 13.5px;
+}
+
+#otPromptSettingsPanel .ot-ghost-btn:hover {
+    background: var(--hover-overlay);
+    color: var(--text-primary);
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-ghost-btn {
+    color: #334155;
+}
+
+[data-theme="light"] #otPromptSettingsPanel .ot-ghost-btn:hover {
+    background: #f1f5f9;
+    color: #0f172a;
+}
+
+/* Settings menu row for OT reminders */
+.settings-cat-btn[data-settings-page="otPrompt"] {
+    min-height: 56px;
+    padding: 10px 14px;
+    gap: 12px;
+}
+
+.settings-cat-btn[data-settings-page="otPrompt"] .settings-row-desc {
+    color: var(--text-secondary);
+}
+
+.settings-cat-btn[data-settings-page="otPrompt"] .settings-row-badge {
+    min-height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--text-secondary);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+.settings-cat-btn[data-settings-page="otPrompt"] .settings-row-badge.active {
+    background: rgba(0, 245, 212, 0.14);
+    color: var(--income-color);
+    border-color: rgba(0, 245, 212, 0.35);
+}
+
+[data-theme="light"] .settings-cat-btn[data-settings-page="otPrompt"] .settings-row-badge {
+    background: #f1f5f9;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+
+[data-theme="light"] .settings-cat-btn[data-settings-page="otPrompt"] .settings-row-badge.active {
+    background: #ccfbf1;
+    color: #0f5f54;
+    border-color: #5eead4;
+}
+
+.settings-cat-btn[data-settings-page="otPrompt"]:focus-visible {
+    outline: 2px solid var(--income-color);
+    outline-offset: -2px;
+    border-radius: 12px;
+}
+
+[data-theme="light"] .settings-cat-btn[data-settings-page="otPrompt"]:focus-visible {
+    outline-color: #0f766e;
+}
+
+@media (max-width: 420px) {
+    #otPromptSettingsPanel {
+        padding: 14px 12px 18px;
+    }
+
+    #otPromptSettingsPanel .ot-time-input {
+        width: 104px;
+    }
+
+    #otPromptSettingsPanel .ot-page-title {
+        font-size: 19px;
+    }
+}
+
+@media (min-width: 600px) {
+    #otPromptSettingsPanel .ot-card {
+        padding: 16px;
+    }
+
+    #otPromptSettingsPanel .ot-push-actions {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    }
+
+    #otPromptSettingsPanel .ot-tools-card {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+    }
+
+    #otPromptSettingsPanel .ot-tools-actions {
+        flex: 0 0 auto;
+        justify-content: flex-end;
+    }
+
+    #otPromptSettingsPanel .ot-ghost-btn {
+        flex: 0 0 auto;
+        padding: 8px 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #otPromptSettingsPanel *,
+    .settings-cat-btn[data-settings-page="otPrompt"] {
+        transition: none !important;
+        animation: none !important;
+    }
+}

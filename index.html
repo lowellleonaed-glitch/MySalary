@@ -572,13 +572,13 @@
                         <div class="settings-menu-group">
                             <div class="settings-menu-group-title">การแจ้งเตือน</div>
                             <button type="button" class="settings-cat-btn" data-settings-cat="notification" data-settings-page="otPrompt">
-                                <span class="settings-row-icon note-accent"><i data-lucide="bell"></i></span>
+                                <span class="settings-row-icon note-accent" aria-hidden="true"><i data-lucide="bell"></i></span>
                                 <span class="settings-row-text">
-                                    <span class="settings-row-title">เตือนบันทึกโอทีประจำวัน</span>
-                                    <span class="settings-row-desc">เด้งถามเมื่อเปิดแอพตามเวลาที่กำหนด</span>
+                                    <span class="settings-row-title">เตือนบันทึกโอที</span>
+                                    <span class="settings-row-desc">ถามทำโอทีเมื่อเปิดแอป</span>
                                 </span>
-                                <span class="settings-row-badge" id="otPromptMenuBadge">17:00 น.</span>
-                                <i data-lucide="chevron-right" class="settings-row-chevron"></i>
+                                <span class="settings-row-badge active" id="otPromptMenuBadge">17:00 น.</span>
+                                <i data-lucide="chevron-right" class="settings-row-chevron" aria-hidden="true"></i>
                             </button>
                         </div>
 
@@ -1260,125 +1260,129 @@
                     </div>
 
                     <!-- Page: Daily OT In-App Prompt Settings -->
-                    <div class="glass-panel settings-section" id="otPromptSettingsPanel" data-settings-page="otPrompt">
-                        <div class="settings-page-header">
-                            <button type="button" class="settings-back-btn" data-settings-back>
+                    <div class="glass-panel settings-section ot-page" id="otPromptSettingsPanel" data-settings-page="otPrompt">
+                        <div class="settings-page-header ot-page-header">
+                            <button type="button" class="settings-back-btn ot-back-btn" data-settings-back aria-label="กลับไปตั้งค่า">
                                 <i data-lucide="chevron-left"></i>
                                 <span>ตั้งค่า</span>
                             </button>
-                            <div class="settings-page-title-wrap">
-                                <div class="settings-page-title-icon note-accent">
-                                    <i data-lucide="bell"></i>
+                            <div class="ot-page-title-row">
+                                <div class="settings-page-title-wrap">
+                                    <div class="settings-page-title-icon note-accent ot-page-icon">
+                                        <i data-lucide="bell"></i>
+                                    </div>
+                                    <div class="settings-page-titles">
+                                        <h2 class="ot-page-title">เตือนบันทึกโอที</h2>
+                                    </div>
                                 </div>
-                                <div class="settings-page-titles">
-                                    <h2 style="margin: 0;">เตือนบันทึกโอทีประจำวัน</h2>
-                                    <p style="margin: 2px 0 0 0;">เด้งถามเมื่อเปิดแอพตามเวลาที่กำหนด เพื่อบันทึกโอทีลงปฏิทิน</p>
-                                </div>
-                            </div>
-                            <div class="pin-status-pill" id="otPromptStatusPill">
-                                <span class="status-indicator"></span>
-                                <span id="otPromptStatusLabel">เปิดใช้งาน</span>
+                                <span class="pin-status-pill ot-header-pill" id="otPromptStatusPill">
+                                    <span class="status-indicator" aria-hidden="true"></span>
+                                    <span id="otPromptStatusLabel">เปิดใช้งาน</span>
+                                </span>
                             </div>
                         </div>
 
-                        <div class="form-settings-container">
-                            <div class="settings-subgroup">
-                                <div class="rates-group-title">
-                                    <i data-lucide="clock"></i>
-                                    <span>กำหนดการแจ้งเตือน</span>
-                                </div>
-                                <div class="rates-cards-grid">
-                                    <div class="rate-config-card">
-                                        <div class="rate-config-header">
-                                            <div class="rate-config-icon note-accent"><i data-lucide="power"></i></div>
-                                            <div class="rate-config-meta">
-                                                <span class="rate-config-label">เปิดระบบเด้งถามโอที</span>
-                                                <span class="rate-config-badge neutral">In-App Prompt</span>
-                                            </div>
-                                        </div>
-                                        <div class="rate-config-input">
-                                            <label class="custom-toggle" style="display: flex; align-items: center; justify-content: space-between; cursor: pointer; padding: 4px 0;">
-                                                <span style="font-size: 14px; font-weight: 500;" id="toggleOtPromptText">เปิดใช้งาน</span>
-                                                <input type="checkbox" id="setOtPromptEnabled" checked style="width: 20px; height: 20px; cursor: pointer; accent-color: var(--primary);">
-                                            </label>
-                                        </div>
-                                    </div>
-
-                                    <div class="rate-config-card">
-                                        <div class="rate-config-header">
-                                            <div class="rate-config-icon note-accent"><i data-lucide="timer"></i></div>
-                                            <div class="rate-config-meta">
-                                                <span class="rate-config-label">เวลาที่เริ่มเด้งถาม</span>
-                                                <span class="rate-config-badge neutral">เวลาเลิกงาน</span>
-                                            </div>
-                                        </div>
-                                        <div class="rate-config-input">
-                                            <input type="time" id="setOtPromptTime" value="17:00" class="custom-select" style="width: 100%; border-radius: 8px; padding: 8px 12px; font-size: 15px; font-weight: 600; text-align: center;">
-                                        </div>
+                        <div class="ot-content">
+                            <div class="glass-card ot-summary-card" role="group" aria-label="สรุปการเตือน">
+                                <div class="ot-summary-row">
+                                    <span class="ot-summary-icon" aria-hidden="true"><i data-lucide="clock"></i></span>
+                                    <div class="ot-summary-text">
+                                        <span class="ot-summary-label">เตือนในแอป</span>
+                                        <span class="ot-summary-value" id="otSummaryAppStatus">เปิดใช้งาน · 17:00 น.</span>
                                     </div>
                                 </div>
+                                <div class="ot-summary-divider" aria-hidden="true"></div>
+                                <div class="ot-summary-row">
+                                    <span class="ot-summary-icon" aria-hidden="true"><i data-lucide="bell"></i></span>
+                                    <div class="ot-summary-text">
+                                        <span class="ot-summary-label">แจ้งเตือนนอกแอป</span>
+                                        <span class="ot-summary-value" id="otSummaryPushStatus">ปิดอยู่</span>
+                                    </div>
+                                </div>
+                                <p class="ot-summary-note" id="otSummaryNote">จะถามเมื่อเปิดแอปหลัง 17:00 น.</p>
                             </div>
 
-                            <div class="security-info-box" style="border-left-color: #0a84ff;">
-                                <i data-lucide="info" style="color: #0a84ff;"></i>
-                                <div>
-                                    <h4 style="color: #0a84ff;">การทำงานของการแจ้งเตือน</h4>
-                                    <p>เมื่อเปิดแอพหลังจากเวลาที่ตั้งไว้ ระบบจะเด้งหน้าต่างถามว่าวันนี้ทำโอทีหรือไม่ หากตอบ "ทำ" ระบบจะบันทึกชั่วโมงโอที (<span id="otPromptConfigHours">2.5</span> ชม.) ลงในปฏิทินและคำนวณเงินเดือนให้อัตโนมัติ</p>
-                                </div>
-                            </div>
-
-                            <div class="settings-subgroup">
-                                <div class="rates-group-title">
-                                    <i data-lucide="calendar-check"></i>
-                                    <span>สถานะวันนี้</span>
-                                </div>
-                                <div class="glass-card" style="padding: 14px 16px; border-radius: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-                                    <div>
-                                        <div style="font-size: 13px; color: var(--text-muted);" id="otPromptTodayDateLabel">วันที่ปัจจุบัน</div>
-                                        <div style="font-size: 15px; font-weight: 600; margin-top: 2px;" id="otPromptTodayStatusText">ยังไม่ได้ตอบวันนี้</div>
+                            <section class="glass-card ot-card" aria-labelledby="otInAppTitle">
+                                <div class="ot-section-head">
+                                    <span class="ot-section-icon note-accent" aria-hidden="true"><i data-lucide="clock"></i></span>
+                                    <div class="ot-section-copy">
+                                        <h3 id="otInAppTitle">เตือนในแอป</h3>
+                                        <p>เด้งถามเมื่อเปิดแอปหลังเวลาที่ตั้งไว้</p>
                                     </div>
-                                    <button type="button" class="btn btn-secondary btn-sm" id="btnResetTodayOtPrompt">
-                                        <i data-lucide="rotate-ccw"></i>
-                                        <span>รีเซ็ตสถานะวันนี้</span>
+                                </div>
+                                <div class="ot-setting-row">
+                                    <label class="ot-row-label" for="setOtPromptEnabled">
+                                        <span class="ot-row-title">เปิดการเตือนในแอป</span>
+                                        <span class="ot-row-sub" id="toggleOtPromptText">เปิดใช้งาน</span>
+                                    </label>
+                                    <span class="ot-switch">
+                                        <input type="checkbox" id="setOtPromptEnabled" checked aria-label="เปิดหรือปิดการเตือนในแอป">
+                                        <span class="ot-switch-track" aria-hidden="true"></span>
+                                    </span>
+                                </div>
+                                <div class="ot-setting-row ot-time-row">
+                                    <label class="ot-row-label" for="setOtPromptTime">
+                                        <span class="ot-row-title">เวลาเริ่มเตือน</span>
+                                        <span class="ot-row-sub">หลังเวลานี้ เมื่อเปิดแอปจะถามทันที</span>
+                                    </label>
+                                    <input type="time" id="setOtPromptTime" value="17:00" class="custom-select ot-time-input">
+                                </div>
+                                <details class="ot-help-details">
+                                    <summary>
+                                        <i data-lucide="info" aria-hidden="true"></i>
+                                        <span>รายละเอียดการทำงาน</span>
+                                    </summary>
+                                    <p>ตอบ "ทำ" = บันทึกโอที <span id="otPromptConfigHours">2.5</span> ชม. ลงปฏิทินและคำนวณเงินเดือนอัตโนมัติ</p>
+                                </details>
+                            </section>
+
+                            <section class="glass-card push-settings-card ot-card ot-push-card" id="pushNotificationSubgroup" aria-labelledby="otPushTitle">
+                                <div class="ot-section-head ot-push-head">
+                                    <span class="ot-section-icon note-accent" aria-hidden="true"><i data-lucide="bell"></i></span>
+                                    <div class="ot-section-copy">
+                                        <h3 id="otPushTitle">แจ้งเตือนนอกแอป</h3>
+                                        <p>รับแจ้งเตือนแม้ไม่ได้เปิดแอป (ต้องมีอินเทอร์เน็ต)</p>
+                                    </div>
+                                    <span class="pin-status-pill ot-status-pill" id="pushStatusPill">
+                                        <span class="status-indicator" aria-hidden="true"></span>
+                                        <span id="pushStatusLabel">ปิดอยู่</span>
+                                    </span>
+                                </div>
+                                <p class="push-status-text ot-guide" id="pushStatusText">เปิดใช้หลังตั้งเตือนในแอปแล้ว เพื่อรับแจ้งเตือนตามเวลาแม้ไม่ได้เปิดแอป</p>
+                                <div class="ot-push-actions">
+                                    <button type="button" class="btn btn-primary ot-main-btn" id="btnTogglePush" aria-pressed="false" aria-describedby="pushStatusText">
+                                        <i data-lucide="bell"></i>
+                                        <span id="pushToggleLabel">เปิดแจ้งเตือนนอกแอป</span>
+                                    </button>
+                                    <button type="button" class="btn ot-secondary-btn" id="btnTestPushNotification" disabled aria-describedby="pushStatusText">
+                                        <i data-lucide="send"></i>
+                                        <span>ส่งแจ้งเตือนทดสอบ</span>
                                     </button>
                                 </div>
-                            </div>
-                            <div class="settings-subgroup" id="pushNotificationSubgroup">
-                                <div class="rates-group-title">
-                                    <i data-lucide="bell"></i>
-                                    <span>แจ้งเตือนนอกแอป (Push)</span>
-                                </div>
-                                <div class="glass-card push-settings-card">
-                                    <div class="push-settings-head">
-                                        <div>
-                                            <div class="push-settings-title">แจ้งเตือนแม้ไม่ได้เปิดแอป</div>
-                                            <div class="push-settings-desc">ต้องเชื่อมต่ออินเทอร์เน็ตและอนุญาตการแจ้งเตือนบนอุปกรณ์นี้ ระบบส่งเฉพาะข้อมูลการสมัครรับแจ้งเตือน เวลา และ timezone เท่านั้น ไม่ส่งข้อมูลเงินเดือน</div>
-                                        </div>
-                                        <span class="pin-status-pill" id="pushStatusPill">
-                                            <span class="status-indicator"></span>
-                                            <span id="pushStatusLabel">ปิดอยู่</span>
-                                        </span>
-                                    </div>
-                                    <p class="push-status-text" id="pushStatusText">แจ้งเตือนนอกแอปจะส่งแม้ไม่ได้เปิดแอป แต่ต้องมีอินเทอร์เน็ต</p>
-                                    <div class="push-actions-grid">
-                                        <button type="button" class="btn btn-primary btn-sm" id="btnTogglePush" aria-pressed="false">
-                                            <i data-lucide="bell"></i>
-                                            <span id="pushToggleLabel">เปิดแจ้งเตือนนอกแอป</span>
-                                        </button>
-                                        <button type="button" class="btn btn-secondary btn-sm" id="btnTestPushNotification" disabled>
-                                            <i data-lucide="send"></i>
-                                            <span>ทดสอบแจ้งเตือนนอกแอป</span>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
+                                <p class="ot-disabled-hint" id="pushDisabledHint" hidden></p>
+                                <p class="ot-privacy-note">
+                                    <i data-lucide="shield-check" aria-hidden="true"></i>
+                                    <span>ส่งเฉพาะข้อมูลสมัครรับแจ้งเตือน ไม่ส่งข้อมูลเงินเดือน</span>
+                                </p>
+                            </section>
 
-                            <div class="pin-actions-grid" style="margin-top: 12px;">
-                                <button type="button" class="btn btn-primary" id="btnTestOtPrompt">
-                                    <i data-lucide="play-circle"></i>
-                                    <span>ทดสอบเปิดหน้าต่างถาม OT ทันที</span>
-                                </button>
-                            </div>
+                            <section class="glass-card ot-card ot-tools-card" aria-labelledby="otToolsTitle">
+                                <div class="ot-today-info">
+                                    <span class="ot-tools-label" id="otToolsTitle">สถานะวันนี้</span>
+                                    <span class="ot-today-date" id="otPromptTodayDateLabel">วันที่ปัจจุบัน</span>
+                                    <strong class="ot-today-status" id="otPromptTodayStatusText">ยังไม่ได้ตอบวันนี้</strong>
+                                </div>
+                                <div class="ot-tools-actions">
+                                    <button type="button" class="btn ot-ghost-btn" id="btnResetTodayOtPrompt">
+                                        <i data-lucide="rotate-ccw"></i>
+                                        <span>รีเซ็ตวันนี้</span>
+                                    </button>
+                                    <button type="button" class="btn ot-ghost-btn" id="btnTestOtPrompt">
+                                        <i data-lucide="play-circle"></i>
+                                        <span>ทดสอบเด้งถาม</span>
+                                    </button>
+                                </div>
+                            </section>
                         </div>
                     </div>
                 </div>

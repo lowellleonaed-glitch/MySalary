@@ -2675,9 +2675,9 @@ function updateSettingsMenuPreviews() {
 
     const otBadge = document.getElementById('otPromptMenuBadge');
     if (otBadge) {
-        otBadge.textContent = (state.otPromptConfig && state.otPromptConfig.enabled)
-            ? `${state.otPromptConfig.time || '17:00'} น.`
-            : 'ปิดใช้งาน';
+        const otOn = !!(state.otPromptConfig && state.otPromptConfig.enabled);
+        otBadge.textContent = otOn ? `${(state.otPromptConfig && state.otPromptConfig.time) || '17:00'} น.` : 'ปิด';
+        otBadge.className = otOn ? 'settings-row-badge active' : 'settings-row-badge';
     }
 }
 
@@ -3641,16 +3641,30 @@ function syncOtPromptSettingsUI() {
 
     if (statusPill && statusLabel) {
         if (config.enabled) {
-            statusPill.className = 'pin-status-pill active';
-            statusLabel.textContent = `เปิดใช้งาน (${config.time} น.)`;
+            statusPill.className = 'pin-status-pill ot-header-pill active';
+            statusLabel.textContent = 'เปิดใช้งาน';
         } else {
-            statusPill.className = 'pin-status-pill';
+            statusPill.className = 'pin-status-pill ot-header-pill';
             statusLabel.textContent = 'ปิดใช้งาน';
         }
     }
 
     if (menuBadge) {
-        menuBadge.textContent = config.enabled ? `${config.time} น.` : 'ปิดใช้งาน';
+        menuBadge.textContent = config.enabled ? `${config.time || '17:00'} น.` : 'ปิด';
+        menuBadge.className = config.enabled ? 'settings-row-badge active' : 'settings-row-badge';
+    }
+
+    const summaryAppStatus = document.getElementById('otSummaryAppStatus');
+    if (summaryAppStatus) {
+        summaryAppStatus.textContent = config.enabled
+            ? `เปิดใช้งาน · ${config.time || '17:00'} น.`
+            : 'ปิดใช้งาน';
+    }
+    const summaryNote = document.getElementById('otSummaryNote');
+    if (summaryNote) {
+        summaryNote.textContent = config.enabled
+            ? `จะถามเมื่อเปิดแอปหลัง ${config.time || '17:00'} น.`
+            : 'ปิดอยู่ — เปิด "เตือนในแอป" เพื่อเริ่มใช้งาน';
     }
 
     if (configHours) {
@@ -3668,12 +3682,12 @@ function syncOtPromptSettingsUI() {
     if (todayStatusText) {
         if (log[todayKey] && log[todayKey].answered) {
             if (log[todayKey].didOt) {
-                todayStatusText.innerHTML = '<span style="color: #30d158; font-weight: 600;">✓ ตอบแล้ว: ทำโอที</span>';
+                todayStatusText.innerHTML = '<span class="ot-today-answer is-yes">✓ ตอบแล้ว: ทำโอที</span>';
             } else {
-                todayStatusText.innerHTML = '<span style="color: var(--text-muted); font-weight: 600;">✕ ตอบแล้ว: ไม่ทำโอที</span>';
+                todayStatusText.innerHTML = '<span class="ot-today-answer is-no">✕ ตอบแล้ว: ไม่ทำโอที</span>';
             }
         } else {
-            todayStatusText.innerHTML = '<span style="color: #ff9f0a; font-weight: 500;">⏳ ยังไม่ได้ตอบวันนี้</span>';
+            todayStatusText.innerHTML = '<span class="ot-today-answer is-waiting">⏳ ยังไม่ได้ตอบวันนี้</span>';
         }
     }
 
@@ -4462,34 +4476,36 @@ function syncPushSettingsUI() {
 
     if (pendingOptOut) {
         label = 'รอซิงก์การปิด';
-        guide = 'ปิดแจ้งเตือนในเครื่องแล้ว แต่ยังแจ้งเซิร์ฟเวอร์ไม่สำเร็จ ระบบจะลองส่งคำขอยกเลิกอีกครั้งเมื่อออนไลน์หรือกลับเข้าแอป';
+        guide = 'ปิดแจ้งเตือนในเครื่องแล้ว แต่ยังแจ้งเซิร์ฟเวอร์ไม่สำเร็จ ระบบจะลองใหม่เมื่อออนไลน์หรือกลับเข้าแอป';
     } else if (!otEnabled) {
         label = 'ปิดอยู่';
-        guide = 'เปิดระบบเด้งถามโอทีด้านบนก่อน จึงจะใช้แจ้งเตือนนอกแอปได้';
+        guide = 'เปิด "เตือนในแอป" ด้านบนก่อน จึงจะใช้แจ้งเตือนนอกแอปได้';
     } else if (info.reason === 'ios_install_required') {
         label = 'ต้องติดตั้งก่อน';
-        guide = 'บน iPhone/iPad ต้องติดตั้งแอปก่อน: แตะ แชร์ → เพิ่มไปที่หน้าจอโฮม แล้วเปิดจากไอคอนบนหน้าจอโฮม (ต้องใช้ iOS 16.4 ขึ้นไป) จึงจะเปิดแจ้งเตือนนอกแอปได้';
+        guide = 'ติดตั้งแอปก่อน: แชร์ → เพิ่มไปที่หน้าจอโฮม แล้วเปิดจากไอคอน (ต้องใช้ iOS 16.4 ขึ้นไป)';
     } else if (info.reason === 'unsupported') {
         label = 'ไม่รองรับ';
-        guide = 'เบราว์เซอร์หรืออุปกรณ์นี้ยังไม่รองรับการแจ้งเตือนนอกแอป (Web Push)';
+        guide = 'อุปกรณ์หรือเบราว์เซอร์นี้ยังไม่รองรับการแจ้งเตือนนอกแอป';
     } else if (info.reason === 'denied') {
         label = 'ถูกปฏิเสธ';
-        guide = 'การแจ้งเตือนถูกปิดไว้ใน Settings ของอุปกรณ์ กรุณาเปิดการแจ้งเตือนให้เว็บแอปนี้ใน Settings แล้วกลับมาเปิดอีกครั้ง';
+        guide = 'การแจ้งเตือนถูกปิดใน Settings ของอุปกรณ์ กรุณาเปิดให้เว็บแอปนี้ก่อน';
     } else if (pending) {
         label = 'รอซิงก์';
-        guide = 'บันทึกการเปิดไว้ในเครื่องแล้ว แต่ยังซิงก์กับเซิร์ฟเวอร์ไม่สำเร็จ ระบบจะลองใหม่เมื่อเปิดแอปหรือกลับเข้าแอป (ต้องมีอินเทอร์เน็ต)';
+        guide = 'บันทึกการเปิดไว้ในเครื่องแล้ว แต่ยังซิงก์กับเซิร์ฟเวอร์ไม่สำเร็จ ระบบจะลองใหม่เมื่อเปิดหรือกลับเข้าแอป';
     } else if (enabled) {
         label = 'เปิดใช้งาน';
-        guide = `เปิดแจ้งเตือนนอกแอปแล้ว ระบบจะแจ้งเตือนเวลา ${state.otPromptConfig.time} น. ตามเวลาเครื่อง แม้ยังไม่ได้เปิดแอป (ต้องมีอินเทอร์เน็ต)`;
+        guide = `เปิดแจ้งเตือนนอกแอปแล้ว ระบบจะแจ้งเตือนเวลา ${state.otPromptConfig.time} น. แม้ไม่ได้เปิดแอป (ต้องมีอินเทอร์เน็ต)`;
     }
 
     if (statusPill && statusLabel) {
         statusPill.className = (enabled && !pending && !pendingOptOut && otEnabled && info.canEnable && info.permission === 'granted')
-            ? 'pin-status-pill active'
-            : 'pin-status-pill';
+            ? 'pin-status-pill ot-status-pill active'
+            : 'pin-status-pill ot-status-pill';
         statusLabel.textContent = label;
     }
     if (statusText) statusText.textContent = guide;
+    const summaryPushStatus = document.getElementById('otSummaryPushStatus');
+    if (summaryPushStatus) summaryPushStatus.textContent = label;
 
     const toggleDisabled = busy || (!enabled && !(otEnabled && info.canEnable));
     if (toggleBtn) {
@@ -4502,7 +4518,32 @@ function syncPushSettingsUI() {
         }
     }
     if (toggleLabel) toggleLabel.textContent = enabled ? 'ปิดแจ้งเตือนนอกแอป' : 'เปิดแจ้งเตือนนอกแอป';
-    if (testBtn) testBtn.disabled = busy || pending || pendingOptOut || !(enabled && otEnabled && info.supported && info.canEnable);
+    const testDisabled = busy || pending || pendingOptOut || !(enabled && otEnabled && info.supported && info.canEnable);
+    if (testBtn) testBtn.disabled = testDisabled;
+
+    // Hint only when it adds information not already in the guide; bind it only to the button(s) actually disabled.
+    let hintText = '';
+    if (busy) {
+        hintText = 'กำลังทำงาน กรุณารอสักครู่';
+    } else if (pending) {
+        hintText = 'รอซิงก์กับเซิร์ฟเวอร์ก่อน จึงจะทดสอบได้';
+    } else if (!enabled && otEnabled && info.canEnable && !pendingOptOut) {
+        hintText = 'เปิดแจ้งเตือนนอกแอปก่อน จึงจะทดสอบได้';
+    }
+    const hintForToggle = !!(hintText && toggleBtn && toggleBtn.disabled);
+    const hintForTest = !!(hintText && testBtn && testBtn.disabled);
+    const showHint = hintForToggle || hintForTest;
+    if (toggleBtn) {
+        toggleBtn.setAttribute('aria-describedby', hintForToggle ? 'pushStatusText pushDisabledHint' : 'pushStatusText');
+    }
+    if (testBtn) {
+        testBtn.setAttribute('aria-describedby', hintForTest ? 'pushStatusText pushDisabledHint' : 'pushStatusText');
+    }
+    const disabledHint = document.getElementById('pushDisabledHint');
+    if (disabledHint) {
+        disabledHint.textContent = showHint ? hintText : '';
+        disabledHint.hidden = !showHint;
+    }
 }
 
 function handlePushEndpointChangedMessage(data) {

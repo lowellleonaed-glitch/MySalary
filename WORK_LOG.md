@@ -2,6 +2,44 @@
 
 ---
 
+## 📅 2026-12-16 (iteration: OT reminder UI Inspector low polish)
+* **คำสั่ง:** Ledger แจ้ง Inspector PASS-WITH-NOTES ไม่มี blocker พร้อม 2 notes ระดับ Low ก่อนเสนอเจ้าของ: ปุ่ม secondary light mode กลืนการ์ดขาวเมื่อเปิด Push, docs ยังมีข้อความ stale ก่อน Probe browser check/deploy และ ESM fix; แก้ใน working tree บน HEAD `cbca5ce` ห้าม commit/push/deploy/แตะ logic-state-push-API-schema/ID เดิม
+* **สิ่งที่ทำ:**
+  - `style.css`: เพิ่ม light-mode rules เฉพาะ `#otPromptSettingsPanel`: `.ot-main-btn.btn-secondary` (สลับเป็นปุ่ม 'ปิดแจ้งเตือนนอกแอป' เมื่อ enabled) ใช้พื้น `#f1f5f9`, ขอบ `1.5px solid #64748b`, ตัวหนังสือ `#0f172a`, shadow เบา + hover `#e2e8f0`/ขอบ `#475569`; ปรับ `.ot-secondary-btn` light enabled เป็นพื้น `#f8fafc`/ขอบ `#0f766e` และ disabled เป็นพื้น `#f1f5f9`/ขอบ `#94a3b8`/ตัวหนังสือ `#475569` ให้เห็นขอบ/พื้นชัดบนการ์ดขาว; ไม่แตะ dark mode/ปุ่มนอกหน้า/CSS เก่าที่ไม่ใช้
+  - `tests/web-push.test.js`: เพิ่ม static assertions ว่า CSS มี light-mode contrast rules สำหรับ `.ot-main-btn.btn-secondary` (surface/border) และ `.ot-secondary-btn` enabled/disabled
+  - Docs stale (`PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md`, `README.md`): ระบุ Probe ตรวจ layout ใน browser จริงทั้ง desktop 1920px และ mobile 375px ผ่าน ไม่มี overflow (แต่ยังไม่ได้ทดสอบ iPhone จริง/standalone safe-area), ESM `web-push` fix ถูก deploy production ที่ `cbca5ce` และ GitHub Actions `workflow_dispatch` ผ่าน HTTP 200/counts แล้ว, UI redesign + SW v61 ยังอยู่ใน working tree รอ owner อนุมัติ commit/push/deploy
+* **ไฟล์ที่แก้ไข:** `style.css`, `tests/web-push.test.js`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md`, `README.md` (`www/` rebuild sync; cache คง `salaryhub-v61`; `index.html`/`app.js`/`sw.js`/API ไม่แก้รอบนี้)
+* **สถานะ:** แก้ใน working tree แล้ว ยังไม่ commit/push/deploy
+
+---
+
+## 📅 2026-12-16 (iteration: OT reminder UI Audit low fixes)
+* **คำสั่ง:** Ledger แจ้ง Probe PASS และ Audit PASS-WITH-NOTES มี 3 findings ระดับ Low ก่อนส่ง Inspector/เจ้าของ: ปุ่มไม่ reset height เมื่อข้อความสองบรรทัด, disabled hint ซ้ำ guide/ข้อความ pending คลาดและ aria-describedby ผูกทั้งสองปุ่มแม้ปุ่มเดียว disabled, privacy wording กว้างกว่าจริง; แก้ใน working tree บน HEAD `cbca5ce` ห้าม commit/push/deploy
+* **สิ่งที่ทำ:**
+  - `style.css`: เพิ่ม `height: auto` ใน rule ร่วม `.ot-main-btn/.ot-secondary-btn/.ot-ghost-btn` (คง `min-height: 46px`, primary 48px, padding 10px 14px) เพื่อให้ปุ่มยืดตามข้อความหลายบรรทัดไม่ล้นกล่อง 48px และยังสูง ≥46/48px เมื่อบรรทัดเดียว
+  - `app.js` (`syncPushSettingsUI` presentation hook): ตัด disabled hint ที่ซ้ำกับ guide (`!otEnabled`, `ios_install_required`, `unsupported`, `denied`, `pendingOptOut`, `!canEnable`); แสดง hint เฉพาะเมื่อเพิ่มข้อมูลจริง: busy ("กำลังทำงาน กรุณารอสักครู่"), pending ("รอซิงก์กับเซิร์ฟเวอร์ก่อน จึงจะทดสอบได้") และ disabled ปกติ ("เปิดแจ้งเตือนนอกแอปก่อน จึงจะทดสอบได้"); คำนวณ `hintForToggle/hintForTest` แล้วตั้ง `aria-describedby` ของแต่ละปุ่มเป็น `pushStatusText` อย่างเดียว หรือ `pushStatusText pushDisabledHint` เฉพาะปุ่มที่ disabled และมี hint; ซ่อน hint (`hidden`) เมื่อไม่ได้ใช้
+  - `index.html`: ข้อความ privacy เปลี่ยนเป็น "ส่งเฉพาะข้อมูลสมัครรับแจ้งเตือน ไม่ส่งข้อมูลเงินเดือน"; static `aria-describedby` ของปุ่มทั้งสองเหลือ `pushStatusText` (JS ผูก hint เพิ่มเฉพาะเมื่อแสดงจริง)
+  - `tests/web-push.test.js`: อัปเดต static assertions (privacy wording, aria-describedby, CSS `height: auto`, hint logic/ข้อความ pending ใหม่, ไม่มี hint ซ้ำเก่า) + เพิ่ม VM tests 4 สถานะ (disabled ปกติ→hint ผูก test อย่างเดียว, ปิดเตือนในแอป→hint ซ่อน, pending→"รอซิงก์กับเซิร์ฟเวอร์ก่อน จึงจะทดสอบได้" ผูก test, busy→hint ผูกทั้งสองปุ่มชั่วคราว)
+  - Docs: `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` อัปเดตถ้อยคำ privacy/ปุ่มยืดตามเนื้อหา/hint ไม่ซ้ำ; `npm run build` rebuild `www/`
+* **ไฟล์ที่แก้ไข:** `index.html`, `style.css`, `app.js`, `tests/web-push.test.js`, `WORK_LOG.md`, `PROGRESS.md`, `README.md`, `docs/HANDOVER.md` (`www/` rebuild sync; `sw.js`/cache คง `salaryhub-v61`; ไม่แตะ logic/state/push/API)
+* **สถานะ:** แก้ใน working tree แล้ว ยังไม่ commit/push/deploy
+
+---
+
+## 📅 2026-12-16 (iteration: daily OT reminder settings UI redesign + cache v61)
+* **คำสั่ง:** Ledger แจ้งเจ้าของสั่งออกแบบหน้า "เตือนบันทึกโอทีใหม่" ให้เรียบง่าย มือถือมาก่อน (375-430px) ย่อเนื้อหาที่ไม่จำเป็น ปุ่มตั้งค่าใช้ง่าย รักษา ID/พฤติกรรม logic เดิม ห้ามแตะ payroll/OT/push logic, storage, API, `lib/push.js`, SW push handlers; bump cache v61, rebuild www, เพิ่ม regression checks, docs, ห้าม commit/push/deploy
+* **สิ่งที่ทำ:**
+  - `index.html`: `#otPromptSettingsPanel` ใหม่เป็น `.ot-page`: header back button + title สั้น "เตือนบันทึกโอที" + status pill; การ์ดสรุป `ot-summary-card` แสดงสถานะเตือนในแอป (`#otSummaryAppStatus`) และนอกแอป (`#otSummaryPushStatus`) + note สั้น; การ์ด "เตือนในแอป" สวิตช์ `#setOtPromptEnabled`/`#toggleOtPromptText` + เวลา `#setOtPromptTime` + `<details class="ot-help-details">` ย่อคำอธิบายการทำงาน (ยังมี `#otPromptConfigHours`); การ์ด `#pushNotificationSubgroup.push-settings-card` สถานะ `#pushStatusPill/#pushStatusLabel`, คำอธิบายสั้น + privacy note สั้น ("ส่งเฉพาะข้อมูลสมัครรับแจ้งเตือน ไม่ส่งข้อมูลเงินเดือน"), ปุ่มหลักเต็มกว้าง `#btnTogglePush`, ปุ่มรอง outline `#btnTestPushNotification` ("ส่งแจ้งเตือนทดสอบ"), hint `#pushDisabledHint`; การ์ดสถานะวันนี้/ทดสอบ `#otPromptTodayDateLabel/#otPromptTodayStatusText` + ปุ่ม ghost `#btnResetTodayOtPrompt`/`#btnTestOtPrompt`; ลบข้อความยาว `การทำงานของการแจ้งเตือน`, `In-App Prompt`, subtitle ซ้ำ, คำว่า timezone; อัปเดตแถวเมนู `otPromptMenuBadge` เป็น active/time หรือ "ปิด" และคำอธิบายสั้น
+  - `app.js` (เฉพาะ presentation hook): `syncOtPromptSettingsUI` อัปเดต summary app/note, pill label, today status ใช้ class `.ot-today-answer.is-yes/is-no/is-waiting`, badge เมนู class active; `updateSettingsMenuPreviews` badge เวลาหรือ "ปิด" + class; `syncPushSettingsUI` อัปเดต `#otSummaryPushStatus`, ข้อความ guide สั้นลงคงคำสำคัญ, คำนวณ `#pushDisabledHint` อธิบายเหตุผลที่ปุ่มถูกปิด, รักษา label/aria-pressed/aria-busy/class เดิม; ไม่แตะ logic การทำงาน
+  - `style.css`: เพิ่ม CSS scoped `#otPromptSettingsPanel` + `.settings-cat-btn[data-settings-page="otPrompt"]` (การ์ด summary/in-app/push/tools, custom switch, time input, details, ปุ่ม primary 48px/secondary/ghost ≥44px, disabled hint, privacy note, status pill contrast dark/light, focus-visible, touch targets, `prefers-reduced-motion: reduce`, desktop ≥600px grid/row, mobile ≤420px padding)
+  - `sw.js`: bump `CACHE_NAME` `salaryhub-v60` → `salaryhub-v61` เท่านั้น (push/notificationclick/pushsubscriptionchange handlers ไม่แตะ)
+  - `tests/web-push.test.js`: อัปเดต assertion cache v61 (ห้าม v60 ค้าง) + log v61; เพิ่ม static regression block ตรวจ ID สำคัญครบ/unique, ลำดับ summary→in-app→push→tools, ข้อความยาวเก่าถูกตัด, details/privacy note, ปุ่ม type=button/aria/label, CSS touch targets/focus/theme/reduced-motion/menu badge, presentation hooks ใน app.js, และ root↔www sync (เมื่อ www ถูก build)
+  - Docs: `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` อัปเดต UI ใหม่/cache v61/สถานะ working tree ยังไม่ commit; `npm run build` rebuild `www/` sync
+* **ไฟล์ที่แก้ไข:** `index.html`, `style.css`, `app.js`, `sw.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` (`www/` rebuild)
+* **สถานะ:** แก้ใน working tree บน HEAD `cbca5ce` แล้ว ยังไม่ commit/push/deploy; Probe ตรวจ layout browser จริงแล้ว (desktop 1920px และ mobile 375px ผ่าน ไม่มี overflow); ยังไม่ได้ทดสอบ iPhone จริง/standalone safe-area
+
+---
+
 ## 📅 2026-12-16 (iteration: production dispatch 500 ESM web-push fix round 8)
 * **คำสั่ง:** Ledger แจ้ง weak-ETag fix commit `1760ba7` deploy production แล้ว และ smoke CAS กับ Vercel Blob จริงผ่านทั้งหมด (subscribe C 200, subscribe ซ้ำ 200, resubscribe C→D 200, test D 502 fake FCM, unsubscribe D 200/ซ้ำ 200, subscribe หลัง tombstone 200, unsubscribe 200) แต่ GitHub Actions workflow_dispatch จริงเรียก POST /api/push/dispatch ได้ 500 internal_error (curl exit 22); สาเหตุ `web-push@4.0.0` เป็น ESM package แต่โค้ดใช้ `require('web-push')` บน Vercel Node 26; แก้ minimal ใน working tree ห้าม commit/push/deploy เอง
 * **สิ่งที่ทำ:**
@@ -9,7 +47,7 @@
   - `createTestNotificationHandler`: เปลี่ยนเป็น `const webpush = await loadWebPush(options); await sendPushNotification(webpush, ...)` ภายใน try/catch เดิม → โหลดล้มได้ 502 `push_failed` เหมือนเดิม
   - `createDispatchHandler`: ย้ายการโหลดเป็น `webpush = await loadWebPush(options)` หลังตรวจ method/secret/auth/env/blob/vapid ผ่านแล้ว (ข้อผิดพลาดก่อนหน้า 405/401/503 คงเดิม), ถ้าโหลดล้มตอบ 500 `internal_error`; ลบ `require('web-push')` ออกทั้ง 2 จุด (ไม่เหลือใน `lib/push.js`)
   - `tests/web-push.test.js`: เพิ่มเทสต์ `loadWebPush`: inject `options.webpush` คืนตรง object เดิม, `import('web-push')` จริงคืน object มี `sendNotification`/`generateRequestDetails` เป็น function, default export fallback, module ไม่มี `sendNotification` reject, loader throw; test handler ใช้ `options.loadWebPush` ส่งผ่าน fake webpush ได้ 200, loader ล้มได้ 502 + record คงอยู่; dispatch ใช้ default dynamic import กับ state ว่างได้ 200 ไม่ throw, loader ล้มได้ 500 หลัง auth ผ่าน, และ method/auth/config errors เกิดก่อนเรียก loader; เพิ่ม config assert ไม่มี `require('web-push')` และมี `import('web-push')` + `loadWebPush(options)`
-  - Docs: `docs/HANDOVER.md`, `README.md`, `PROGRESS.md`, `WORK_LOG.md` บันทึกสาเหตุ production dispatch 500 (ESM web-push บน Node 26), วิธี dynamic import, ผล smoke CAS จริงที่ผ่านบน `1760ba7`, และสถานะ working-tree fix นี้ยังไม่ commit/push/deploy (ต้อง redeploy แล้ว rerun workflow_dispatch)
+  - Docs: `docs/HANDOVER.md`, `README.md`, `PROGRESS.md`, `WORK_LOG.md` บันทึกสาเหตุ production dispatch 500 (ESM web-push บน Node 26), วิธี dynamic import, ผล smoke CAS จริงที่ผ่านบน `1760ba7`, ต่อมา fix นี้ถูก deploy production ที่ `cbca5ce` และ workflow_dispatch ผ่าน HTTP 200/counts แล้ว
 * **ไฟล์ที่แก้ไข:** `lib/push.js`, `tests/web-push.test.js`, `docs/HANDOVER.md`, `README.md`, `PROGRESS.md`, `WORK_LOG.md` (`app.js`/`sw.js`/API wrappers/www ไม่แก้; `www/` build sync, cache คง `salaryhub-v60`)
 * **สถานะ:** แก้ใน working tree แล้ว ยังไม่ commit/push/deploy; รอ Ledger push/deploy แล้วรัน workflow_dispatch ยืนยัน 200 + ทดสอบ iPhone จริง
 

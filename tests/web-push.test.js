@@ -2040,12 +2040,12 @@ async function runMain() {
     }
 
     // ------------------------------------------------------------------
-    // 14. Service Worker VM tests (v60, push, click, /api bypass, pushsubscriptionchange)
+    // 14. Service Worker VM tests (v61, push, click, /api bypass, pushsubscriptionchange)
     // ------------------------------------------------------------------
     {
         const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v60';/, 'sw.js cache must be bumped to salaryhub-v60');
-        assert.equal(swCode.includes('salaryhub-v59'), false, 'old cache version must not remain');
+        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v61';/, 'sw.js cache must be bumped to salaryhub-v61');
+        assert.equal(swCode.includes("salaryhub-v60"), false, 'old cache version must not remain');
         assert.match(swCode, /addEventListener\('pushsubscriptionchange'/, 'sw.js must handle pushsubscriptionchange');
         assert.match(swCode, /\/api\/push\/public-key/, 'SW must fetch public key for resubscribe');
         assert.match(swCode, /\/api\/push\/resubscribe/, 'SW must call resubscribe endpoint');
@@ -2256,7 +2256,7 @@ async function runMain() {
         });
         await changeWait4;
         assert.equal(sw7.calls.fetch.length, 0);
-        console.log('OK sw.js v60 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
+        console.log('OK sw.js v61 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
     }
 
     // ------------------------------------------------------------------
@@ -2296,6 +2296,83 @@ async function runMain() {
         assert.ok(!pushSection.includes('expenses') && !pushSection.includes('monthlyData') && !pushSection.includes('history'), 'push client must not send salary/expense/history data');
         assert.match(appCode, /Content-Type': 'application\/json'|Content-Type": "application\/json"/);
         console.log('OK client UI markup, helpers, endpoints, busy/timeout/rollback code, and privacy boundaries verified');
+
+        // OT reminder settings page redesign checks (mobile-first summary, concise copy, accessible controls, theme contrast, menu badge)
+        const otPanelStart = html.indexOf('id="otPromptSettingsPanel"');
+        const otPanelEnd = html.indexOf('<!-- Mobile Bottom Navigation', otPanelStart);
+        assert.ok(otPanelStart > 0 && otPanelEnd > otPanelStart, 'OT prompt settings panel must exist before mobile nav');
+        const otPanel = html.slice(otPanelStart, otPanelEnd);
+        const allIds = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+        const dupIds = allIds.filter((id, idx) => allIds.indexOf(id) !== idx);
+        assert.deepEqual(dupIds, [], 'index.html must not contain duplicate IDs after redesign');
+        for (const id of [
+            'otPromptSettingsPanel', 'otPromptStatusPill', 'otPromptStatusLabel', 'setOtPromptEnabled',
+            'toggleOtPromptText', 'setOtPromptTime', 'otPromptTodayDateLabel', 'otPromptTodayStatusText',
+            'btnResetTodayOtPrompt', 'btnTestOtPrompt', 'pushNotificationSubgroup', 'pushStatusPill',
+            'pushStatusLabel', 'pushStatusText', 'btnTogglePush', 'pushToggleLabel', 'btnTestPushNotification',
+            'otPromptMenuBadge', 'otSummaryAppStatus', 'otSummaryPushStatus', 'otSummaryNote', 'pushDisabledHint'
+        ]) {
+            assert.ok(html.includes(`id="${id}"`), `redesigned index.html must keep #${id}`);
+        }
+        // Order: summary card -> in-app section -> outside-app push section -> today/tools section.
+        const orderMarkers = ['ot-summary-card', 'id="otInAppTitle"', 'id="pushNotificationSubgroup"', 'id="otToolsTitle"'];
+        const orderIdx = orderMarkers.map((marker) => otPanel.indexOf(marker));
+        assert.ok(orderIdx.every((idx) => idx >= 0), 'all four OT page sections must exist');
+        assert.deepEqual([...orderIdx].sort((a, b) => a - b), orderIdx, 'page order must be summary, in-app, push, today/tools');
+        // Removed verbose/technical copy must stay gone; short privacy + details copy present.
+        assert.equal(otPanel.includes('In-App Prompt'), false, 'technical In-App Prompt label must be removed');
+        assert.equal(otPanel.includes('การทำงานของการแจ้งเตือน'), false, 'long explanation heading must be removed');
+        assert.equal(otPanel.includes('เด้งถามเมื่อเปิดแอพตามเวลาที่กำหนด'), false, 'redundant subtitle must be removed');
+        assert.equal(otPanel.includes('timezone'), false, 'technical timezone wording must not be shown in UI');
+        assert.match(otPanel, /<details class="ot-help-details">[\s\S]*?<span>รายละเอียดการทำงาน<\/span>[\s\S]*?otPromptConfigHours/, 'long explanation must be collapsed in details with hours span kept');
+        assert.ok(otPanel.includes('ส่งเฉพาะข้อมูลสมัครรับแจ้งเตือน ไม่ส่งข้อมูลเงินเดือน'), 'accurate short privacy note must remain');
+        assert.equal(otPanel.includes('เก็บเฉพาะข้อมูลสมัครรับแจ้งเตือน'), false, 'overbroad privacy wording must be replaced');
+        assert.ok(otPanel.includes('รับแจ้งเตือนแม้ไม่ได้เปิดแอป (ต้องมีอินเทอร์เน็ต)'), 'push summary copy must be concise');
+        assert.ok(otPanel.includes('ส่งแจ้งเตือนทดสอบ'), 'secondary test button copy must distinguish it from primary toggle');
+        assert.ok(otPanel.includes('รีเซ็ตวันนี้') && otPanel.includes('ทดสอบเด้งถาม'), 'today tools must use short ghost action labels');
+        // Accessible controls: type=button, labels, aria state/description, 44px+ touch targets, switch/theme/focus/reduced-motion CSS.
+        for (const actionId of ['btnTogglePush', 'btnTestPushNotification', 'btnResetTodayOtPrompt', 'btnTestOtPrompt']) {
+            assert.match(otPanel, new RegExp(`<button type="button"[^>]*id="${actionId}"`), `#${actionId} must be type=button`);
+        }
+        assert.match(otPanel, /id="btnTogglePush"[^>]*aria-pressed="false"[^>]*aria-describedby="pushStatusText"/);
+        assert.match(otPanel, /id="btnTestPushNotification"[^>]*disabled[^>]*aria-describedby="pushStatusText"/);
+        assert.equal(otPanel.includes('aria-describedby="pushStatusText pushDisabledHint"'), false, 'hint must be bound dynamically only when shown');
+        assert.match(otPanel, /<label class="ot-row-label" for="setOtPromptEnabled">/);
+        assert.match(otPanel, /<label class="ot-row-label" for="setOtPromptTime">/);
+        assert.match(otPanel, /<input type="checkbox" id="setOtPromptEnabled" checked aria-label="เปิดหรือปิดการเตือนในแอป">/);
+        assert.match(otPanel, /<div class="glass-card ot-summary-card" role="group" aria-label="สรุปการเตือน">/);
+        assert.ok(otPanel.includes('id="pushDisabledHint" hidden'), 'disabled reason hint must exist hidden by default');
+        assert.match(css, /#otPromptSettingsPanel \.ot-summary-card/);
+        assert.match(css, /#otPromptSettingsPanel \.ot-switch input:checked \+ \.ot-switch-track/);
+        assert.match(css, /#otPromptSettingsPanel \.ot-main-btn,[\s\S]{0,160}height: auto;[\s\S]{0,80}min-height: 46px/);
+        assert.match(css, /#otPromptSettingsPanel \.ot-main-btn \{[\s\S]{0,80}min-height: 48px/);
+        assert.match(css, /#otPromptSettingsPanel \.btn:focus-visible/);
+        assert.match(css, /#otPromptSettingsPanel \.ot-switch input:focus-visible \+ \.ot-switch-track/);
+        assert.match(css, /\[data-theme="light"\] #otPromptSettingsPanel \.pin-status-pill\.active/);
+        assert.match(css, /\[data-theme="light"\] #otPromptSettingsPanel \.ot-main-btn\.btn-secondary \{[\s\S]{0,240}background: #f1f5f9;[\s\S]{0,120}border: 1\.5px solid #64748b;/, 'light-mode enabled toggle secondary must have visible surface/border on white card');
+        assert.match(css, /\[data-theme="light"\] #otPromptSettingsPanel \.ot-secondary-btn \{[\s\S]{0,180}border-color: #0f766e;[\s\S]{0,60}background: #f8fafc;/, 'light-mode test secondary button must be outlined on white card');
+        assert.match(css, /\[data-theme="light"\] #otPromptSettingsPanel \.ot-secondary-btn:disabled \{[\s\S]{0,180}border-color: #94a3b8;[\s\S]{0,60}background: #f1f5f9;/, 'light-mode disabled test secondary button must remain visible');
+        assert.match(css, /@media \(prefers-reduced-motion: reduce\)[\s\S]{0,220}#otPromptSettingsPanel/);
+        assert.match(css, /\.settings-cat-btn\[data-settings-page="otPrompt"\] \{[\s\S]{0,80}min-height: 56px/);
+        assert.match(css, /\.settings-cat-btn\[data-settings-page="otPrompt"\] \.settings-row-badge\.active/);
+        assert.match(appCode, /otSummaryAppStatus/, 'syncOtPromptSettingsUI must update summary app status');
+        assert.match(appCode, /otSummaryPushStatus/, 'syncPushSettingsUI must update summary push status');
+        assert.match(appCode, /pushDisabledHint/, 'syncPushSettingsUI must populate disabled reason hint');
+        assert.match(appCode, /hintForToggle[\s\S]{0,160}hintForTest/, 'hint must bind only to buttons actually disabled');
+        assert.match(appCode, /รอซิงก์กับเซิร์ฟเวอร์ก่อน จึงจะทดสอบได้/, 'pending sync hint must describe the real meaning');
+        for (const staleReason of ['รอปิดการแจ้งเตือนเดิมกับเซิร์ฟเวอร์ก่อน', 'กำลังซิงก์กับเซิร์ฟเวอร์ กรุณารอสักครู่']) {
+            assert.equal(appCode.includes(staleReason), false, `duplicate disabled hint must be removed: ${staleReason}`);
+        }
+        assert.match(appCode, /settings-row-badge active/, 'menu badge must reflect enabled state class');
+        assert.match(appCode, /ot-today-answer is-yes/, 'today answer colors must use themeable classes');
+        // Built www files must match root HTML/CSS/JS if www exists (run npm run build after edits).
+        for (const rel of ['index.html', 'style.css', 'app.js', 'sw.js']) {
+            const wwwFile = path.join(ROOT, 'www', rel);
+            if (fs.existsSync(wwwFile)) {
+                assert.equal(fs.readFileSync(wwwFile, 'utf8'), fs.readFileSync(path.join(ROOT, rel), 'utf8'), `www/${rel} must match root (run npm run build)`);
+            }
+        }
+        console.log('OK OT reminder UI redesign: preserved IDs, summary/order, concise copy/details, accessible controls, theme/focus/reduced-motion CSS, menu badge, www sync verified');
     }
 
     // Client VM harness
@@ -3773,7 +3850,111 @@ async function runMain() {
         assert.equal(dispatchWebpush.calls[0].subscription.endpoint, ENDPOINT_B, 'dispatch must send only to B');
     }
 
-    console.log('OK client VM flows: save failure, timeouts, busy lock/UI disable, rollback, bounded disable cleanup, outbox pending/retry online+visibility+init, pending-opt-out enable ordering (fast/slow/fail), test-click A->B rotation, 409 A+B cleanup + dispatch, 404 resync, SW endpoint message, endpoint-change during reconcile, A->B resubscribe migration (200/404/410/5xx) + sync time, disable persist failures, message persist failure, reconcile/pending, time sync verified');
+    {
+        // Disabled-reason hint must not duplicate the guide: only adds new info, bound to actually-disabled button(s).
+        const makeHintUi = () => ({
+            pushStatusPill: makeFakeElement(),
+            pushStatusLabel: makeFakeElement(),
+            pushStatusText: makeFakeElement(),
+            btnTogglePush: makeFakeElement(),
+            pushToggleLabel: makeFakeElement(),
+            btnTestPushNotification: makeFakeElement(),
+            pushDisabledHint: makeFakeElement(),
+            otSummaryPushStatus: { textContent: '' }
+        });
+        const loadHintVm = (storage, fetchImpl, serviceWorker) => {
+            const elements = makeHintUi();
+            const vm = loadAppVm({
+                elements, storage, permission: 'granted',
+                fetchImpl: fetchImpl || (async () => makeOkJson({ ok: true })),
+                serviceWorker: serviceWorker || {
+                    ready: Promise.resolve({ pushManager: { getSubscription: async () => null, subscribe: async () => null } })
+                }
+            });
+            vm.sandbox.loadDataFromLocalStorage();
+            vm.sandbox.syncOtPromptSettingsUI();
+            return { vm, elements };
+        };
+
+        // Disabled push with in-app reminder enabled: guide explains default, hint adds why test is disabled and binds only to test.
+        {
+            const { elements } = loadHintVm(createStorage({
+                salary_hub_push_state: JSON.stringify({ enabled: false, endpoint: null }),
+                salary_hub_ot_prompt_config: JSON.stringify({ enabled: true, time: '17:00' })
+            }));
+            assert.equal(elements.btnTogglePush.disabled, false);
+            assert.equal(elements.btnTestPushNotification.disabled, true);
+            assert.equal(elements.pushDisabledHint.hidden, false);
+            assert.equal(elements.pushDisabledHint.textContent, 'เปิดแจ้งเตือนนอกแอปก่อน จึงจะทดสอบได้');
+            assert.equal(elements.btnTogglePush.attrs['aria-describedby'], 'pushStatusText');
+            assert.equal(elements.btnTestPushNotification.attrs['aria-describedby'], 'pushStatusText pushDisabledHint');
+        }
+
+        // In-app reminder off: guide already explains "เปิดเตือนในแอป", so hint stays hidden and both buttons reference only guide.
+        {
+            const { elements } = loadHintVm(createStorage({
+                salary_hub_push_state: JSON.stringify({ enabled: false, endpoint: null }),
+                salary_hub_ot_prompt_config: JSON.stringify({ enabled: false, time: '17:00' })
+            }));
+            assert.equal(elements.btnTogglePush.disabled, true);
+            assert.equal(elements.btnTestPushNotification.disabled, true);
+            assert.equal(elements.pushDisabledHint.hidden, true);
+            assert.equal(elements.pushDisabledHint.textContent, '');
+            assert.match(elements.pushStatusText.textContent, /เปิด "เตือนในแอป" ด้านบนก่อน/);
+            assert.equal(elements.btnTogglePush.attrs['aria-describedby'], 'pushStatusText');
+            assert.equal(elements.btnTestPushNotification.attrs['aria-describedby'], 'pushStatusText');
+        }
+
+        // Pending sync (saved locally, server sync failed): hint explains accurate wait reason for test button only.
+        {
+            const subA = makeFakeSubscription(ENDPOINT_A);
+            const { vm, elements } = loadHintVm(
+                createStorage({
+                    salary_hub_push_state: JSON.stringify({ enabled: true, endpoint: ENDPOINT_A }),
+                    salary_hub_ot_prompt_config: JSON.stringify({ enabled: true, time: '17:00' })
+                }),
+                async (url) => {
+                    if (url === '/api/push/subscribe') return makeOkJson({ ok: false, error: 'not_configured' }, 503);
+                    return makeOkJson({ ok: true });
+                },
+                { ready: Promise.resolve({ pushManager: { getSubscription: async () => subA.subscription, subscribe: async () => subA.subscription } }) }
+            );
+            await vm.helpers.reconcilePushSubscription();
+            assert.equal(vm.helpers.getPushRuntimeState().pending, true);
+            assert.match(elements.pushStatusText.textContent, /ยังซิงก์กับเซิร์ฟเวอร์ไม่สำเร็จ/);
+            assert.equal(elements.pushDisabledHint.hidden, false);
+            assert.equal(elements.pushDisabledHint.textContent, 'รอซิงก์กับเซิร์ฟเวอร์ก่อน จึงจะทดสอบได้');
+            assert.equal(elements.btnTogglePush.disabled, false);
+            assert.equal(elements.btnTestPushNotification.disabled, true);
+            assert.equal(elements.btnTogglePush.attrs['aria-describedby'], 'pushStatusText');
+            assert.equal(elements.btnTestPushNotification.attrs['aria-describedby'], 'pushStatusText pushDisabledHint');
+        }
+
+        // Busy state: hint adds "กำลังทำงาน" and binds to both disabled buttons only while busy.
+        {
+            const { vm, elements } = loadHintVm(
+                createStorage({
+                    salary_hub_push_state: JSON.stringify({ enabled: false, endpoint: null }),
+                    salary_hub_ot_prompt_config: JSON.stringify({ enabled: true, time: '17:00' })
+                }),
+                async (url) => {
+                    if (url === '/api/push/public-key') return makeOkJson({ ok: false, error: 'not_configured' }, 503);
+                    return makeOkJson({ ok: true });
+                }
+            );
+            const pendingEnable = vm.helpers.enablePushNotifications();
+            assert.equal(vm.helpers.getPushRuntimeState().busy, true);
+            assert.equal(elements.btnTogglePush.disabled, true);
+            assert.equal(elements.btnTestPushNotification.disabled, true);
+            assert.equal(elements.pushDisabledHint.hidden, false);
+            assert.equal(elements.pushDisabledHint.textContent, 'กำลังทำงาน กรุณารอสักครู่');
+            assert.equal(elements.btnTogglePush.attrs['aria-describedby'], 'pushStatusText pushDisabledHint');
+            assert.equal(elements.btnTestPushNotification.attrs['aria-describedby'], 'pushStatusText pushDisabledHint');
+            await pendingEnable;
+        }
+    }
+
+    console.log('OK client VM flows: save failure, timeouts, busy lock/UI disable, rollback, bounded disable cleanup, outbox pending/retry online+visibility+init, pending-opt-out enable ordering (fast/slow/fail), test-click A->B rotation, 409 A+B cleanup + dispatch, 404 resync, SW endpoint message, endpoint-change during reconcile, A->B resubscribe migration (200/404/410/5xx) + sync time, disable persist failures, message persist failure, reconcile/pending, disabled-hint states, time sync verified');
 
     // ------------------------------------------------------------------
     // 16. Deploy config, workflow hardening, lockfile, secret hygiene
