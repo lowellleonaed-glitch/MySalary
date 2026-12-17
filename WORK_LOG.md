@@ -2,6 +2,19 @@
 
 ---
 
+## 📅 2026-12-17 (iteration: bugfix data appears lost after reopening app — month persistence + pay-period default)
+* **คำสั่ง:** Ledger แจ้งผู้ใช้ "ข้อมูลหายหลังจากออกเข้าแอพใหม่" — บันทึก/ซิงก์เดือน "มกราคม 2570" (รายรับ ฿17,940.63) แล้ว reopen ได้ "ธันวาคม 2569" ค่า 0.00; Probe ยืนยัน root cause: `initializeMonthSelector -> populateMonthSelector` ใช้ defaultCurrentMonth เป็นเดือนปฏิทินปัจจุบันก่อนโหลดข้อมูล และไม่ persist `state.currentMonth`; แก้ narrowest layer ใน working tree บน HEAD `523f03f` ห้าม commit/push/deploy/แตะสูตรเงินเดือน/หน้าตา/แจ้งเตือน/PIN/ข้อมูลเดิม
+* **สิ่งที่ทำ:**
+  - `app.js`: เพิ่ม `STORAGE_KEYS.currentMonth = 'salary_hub_current_month'` และ helpers `normalizeMonthLabel` (ตรวจชื่อเดือนใน `THAI_MONTHS` + ปี 4 หลัก), `readStoredCurrentMonth` (รองรับ JSON string/plain string, ค่าขยะคืน ''), `persistCurrentMonth`, `hydrateCurrentMonth`; `initializeMonthSelector()` hydrate ก่อน populate; `loadDataFromLocalStorage()` hydrate ก่อน legacy migration/populate/apply; `populateMonthSelector()` เลือก active month เป็น target ที่ถูกต้อง → stored month → state.currentMonth ที่ถูกต้อง → `getCurrentPayPeriodMonth()` (ไม่ใช้ default calendar month) และ add activeMonth เข้า options เสมอ (รองรับรอบข้ามปี 17 ธ.ค. 2026 → มกราคม 2570); `saveDataToLocalStorage()` เรียก `persistCurrentMonth()` และ `loadHistoryRecord()` persist หลังเปลี่ยนเดือน; ไม่แตะสูตรเงินเดือน/ข้อมูลรายเดือน schema
+  - `sw.js`: bump `CACHE_NAME` `salaryhub-v62` → `salaryhub-v63` (push handlers ไม่แตะ)
+  - `tests/new-features.test.js`: เพิ่ม focused regression block สร้าง VM context ใหม่พร้อม FakeDate/localStorage แยก: (1) 17 ธ.ค. 2026 มี monthlyData['มกราคม 2570'] → หลัง initialize+loadData+sync inputs ได้ state.currentMonth/'.value' = มกราคม 2570, option selected, inputs ตรงค่าที่บันทึก (22 วัน, OT 7, weekend 2, shift 3, half 1, bonus 1234), ข้อมูล ธันวาคม 2569 เดิมไม่ถูกแก้, saveDataToLocalStorage เขียน key currentMonth; (2) ไม่มี stored month fallback ตามรอบ 16-15 ครบ 10/16/17 ธ.ค. 2569 → 10=ธ.ค. 2569, 16/17=ม.ค. 2570 (ข้ามปี), 1/16 ม.ค. 2570 → ม.ค./ก.พ. 2570; (3) stored month 'ตุลาคม 2569' ชนะ fallback และ hydrate แม้เรียก loadData ตรง ๆ; (4) เปลี่ยนเดือน/บันทึก/เปิดใหม่กลับมาเดือนที่เลือก + ไม่เขียนข้ามเดือน; (5) stored month ขยะ fallback ปลอดภัย
+  - `tests/web-push.test.js`: อัปเดต cache assertion/comment/log เป็น v63 และตรวจ v62/v61/v60 ไม่เหลือ
+  - Docs: `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` อัปเดต bugfix/คีย์ `salary_hub_current_month`/cache v63/สถานะ production `523f03f` + งานนี้ยังใน working tree รอ owner
+* **ไฟล์ที่แก้ไข:** `app.js`, `sw.js`, `tests/new-features.test.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` (`www/` rebuild sync)
+* **สถานะ:** แก้ใน working tree บน HEAD `523f03f` แล้ว ยังไม่ commit/push/deploy
+
+---
+
 ## 📅 2026-12-17 (iteration: OT prompt skip border non-text contrast low fix)
 * **คำสั่ง:** Ledger แจ้ง Probe PASS และ Audit PASS-WITH-NOTES เหลือ 1 note Low: ปุ่ม "ไม่ทำ" `.ot-btn-skip` โหมดสว่างตัวหนังสือ contrast 17:1 แต่ขอบ #cbd5e1/#94a3b8 ต่ำกว่า non-text 3:1; แก้ใน working tree บน HEAD `c33daf2` ห้าม commit/push/deploy/แตะ logic/HTML/ID/dark mode/หน้าอื่น; คง cache `salaryhub-v62`
 * **สิ่งที่ทำ:**
@@ -21,7 +34,7 @@
   - `tests/web-push.test.js`: อัปเดต cache assertions/comment/log เป็น v62 และตรวจ v61/v60 ไม่เหลือ; เพิ่ม static block ตรวจ markup classes ของ `#otPromptModal` ครบ, ทุก selector ใน light block อยู่ใต้ `[data-theme="light"] #otPromptModal` (ไม่ leaked ไป id/หน้า/Modal อื่น), สีการ์ด/badge/close/confirm/skip/later/overlay ครบ, dark base rules เดิมยังอยู่, และคำนวณ WCAG contrast ของคู่สีหลัก ≥4.5 (title 17.85, desc 7.58, date 9.45, close 6.92, confirm 5.57/7.68, skip 17.06, icon 5.44, later 7.58)
   - Docs: `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` อัปเดตสี OT prompt light mode, cache v62, สถานะ production `c33daf2` + งานนี้ยังใน working tree รอ owner/deploy
 * **ไฟล์ที่แก้ไข:** `style.css`, `sw.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` (`www/` rebuild sync; `index.html`/`app.js`/API ไม่แก้)
-* **สถานะ:** แก้ใน working tree บน HEAD `c33daf2` แล้ว ยังไม่ commit/push/deploy; ไม่ได้เปิด browser จริงรอบนี้ ตรวจด้วย static CSS + contrast calculation (Probe เคยตรวจ layout browser รอบ redesign ผ่าน desktop 1920px/mobile 375px)
+* **สถานะ:** แก้ใน working tree บน HEAD `c33daf2` แล้ว ยังไม่ commit/push/deploy; ไม่ได้เปิด browser จริงรอบนี้ ตรวจด้วย static CSS + contrast calculation (Probe เคยตรวจ layout browser รอบ redesign ผ่าน desktop 1920px/mobile 375px) — ต่อมา owner commit/deploy production ที่ `523f03f` (SW v62)
 
 ---
 

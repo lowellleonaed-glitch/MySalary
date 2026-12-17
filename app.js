@@ -178,16 +178,74 @@ function getAdjacentPayPeriodMonth(monthLabel, direction = 1) {
     return `${THAI_MONTHS[nextMIdx]} ${nextThaiYear}`;
 }
 
+function normalizeMonthLabel(value) {
+    if (typeof value !== 'string') return '';
+    const trimmed = value.trim();
+    const match = trimmed.match(/^(.+?)\s+(\d{4})$/);
+    if (!match) return '';
+    const monthName = match[1].trim();
+    const year = Number(match[2]);
+    if (!THAI_MONTHS.includes(monthName) || !Number.isInteger(year) || year <= 0) return '';
+    return `${monthName} ${match[2]}`;
+}
+
+function readStoredCurrentMonth() {
+    try {
+        if (typeof localStorage === 'undefined' || !localStorage) return '';
+        const raw = localStorage.getItem(STORAGE_KEYS.currentMonth);
+        if (typeof raw !== 'string' || !raw) return '';
+        let parsed = raw;
+        try {
+            parsed = JSON.parse(raw);
+        } catch {
+            parsed = raw;
+        }
+        return normalizeMonthLabel(parsed);
+    } catch {
+        return '';
+    }
+}
+
+function persistCurrentMonth() {
+    try {
+        if (typeof localStorage === 'undefined' || !localStorage) return false;
+        const month = normalizeMonthLabel(state.currentMonth);
+        if (!month) return false;
+        state.currentMonth = month;
+        localStorage.setItem(STORAGE_KEYS.currentMonth, JSON.stringify(month));
+        return true;
+    } catch (e) {
+        console.warn('ไม่สามารถบันทึกเดือนที่เลือกได้', e);
+        return false;
+    }
+}
+
+function hydrateCurrentMonth() {
+    const storedMonth = readStoredCurrentMonth();
+    if (storedMonth) {
+        state.currentMonth = storedMonth;
+        return storedMonth;
+    }
+    const current = normalizeMonthLabel(state.currentMonth);
+    if (current) {
+        state.currentMonth = current;
+        return current;
+    }
+    state.currentMonth = getCurrentPayPeriodMonth();
+    return state.currentMonth;
+}
+
 // Generate Month list chronologically (January to December & by year)
 function populateMonthSelector(targetMonth) {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     const monthSelect = document.getElementById('currentMonthSelect');
     if (!monthSelect) return;
 
+    const activeMonth = normalizeMonthLabel(targetMonth) || readStoredCurrentMonth() ||
+        normalizeMonthLabel(state.currentMonth) || getCurrentPayPeriodMonth();
+
     const baseDate = new Date();
     const currentThaiYear = baseDate.getFullYear() + 543;
-    const currentMonthIdx = baseDate.getMonth();
-    const defaultCurrentMonth = `${THAI_MONTHS[currentMonthIdx]} ${currentThaiYear}`;
 
     // Collect all months to show
     const monthsSet = new Set();
@@ -211,14 +269,14 @@ function populateMonthSelector(targetMonth) {
         });
     }
 
-    // 4. Add targetMonth or state.currentMonth if specified
-    if (targetMonth) monthsSet.add(targetMonth);
-    if (state.currentMonth) monthsSet.add(state.currentMonth);
+    // 4. Always include the active month (pay-period default can be in the next year)
+    const normalizedTarget = normalizeMonthLabel(targetMonth);
+    if (normalizedTarget) monthsSet.add(normalizedTarget);
+    monthsSet.add(activeMonth);
 
     // Sort months chronologically (January -> December, Year ascending)
     const sortedMonths = Array.from(monthsSet).sort((a, b) => getThaiMonthSortKey(a) - getThaiMonthSortKey(b));
 
-    const activeMonth = targetMonth || state.currentMonth || defaultCurrentMonth;
     state.currentMonth = activeMonth;
 
     monthSelect.innerHTML = sortedMonths.map(m => {
@@ -230,7 +288,8 @@ function populateMonthSelector(targetMonth) {
 }
 
 function initializeMonthSelector() {
-    populateMonthSelector();
+    hydrateCurrentMonth();
+    populateMonthSelector(state.currentMonth);
 }
 
 // ==========================================================================
@@ -242,6 +301,7 @@ const STORAGE_KEYS = {
     expenses: 'salary_hub_expenses',
     history: 'salary_hub_history',
     monthlyData: 'salary_hub_monthly_data',
+    currentMonth: 'salary_hub_current_month',
     pin: 'salary_hub_pin_config',
     otPromptConfig: 'salary_hub_ot_prompt_config',
     otPromptLog: 'salary_hub_ot_prompt_log',
@@ -335,6 +395,7 @@ function saveCurrentMonthData() {
 
 function loadDataFromLocalStorage() {
     try {
+        hydrateCurrentMonth();
         const storedConfig = parseStoredJson(localStorage.getItem(STORAGE_KEYS.config), null);
         if (storedConfig && typeof storedConfig === 'object' && !Array.isArray(storedConfig)) {
             state.config = { ...DEFAULT_CONFIG, ...storedConfig };
@@ -404,6 +465,7 @@ function loadDataFromLocalStorage() {
 function saveDataToLocalStorage() {
     try {
         saveCurrentMonthData();
+        persistCurrentMonth();
         localStorage.setItem(STORAGE_KEYS.config, JSON.stringify(state.config));
         localStorage.setItem(STORAGE_KEYS.expenses, JSON.stringify(state.expenses));
         localStorage.setItem(STORAGE_KEYS.monthlyData, JSON.stringify(state.monthlyData));
@@ -1220,6 +1282,7 @@ function loadHistoryRecord(id) {
         state.expenses = cloneExpenses(record.expenses);
     }
     state.currentMonth = record.month;
+    persistCurrentMonth();
     saveCurrentMonthData();
 
     // Sync input sliders and textboxes

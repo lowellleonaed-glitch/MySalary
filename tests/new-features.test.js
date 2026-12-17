@@ -339,4 +339,218 @@ assert.equal(testApi.state.history.some(h => h.month === 'กุมภาพั�
 assert.equal(testApi.state.monthlyData['กุมภาพันธ์ 2569'], undefined, 'Feb monthlyData must be deleted');
 console.log('✓ deleteCurrentMonth verified');
 
+// ==========================================================================
+// Focused regression: reopen/reload must restore the saved/active month and pay-period default
+// ==========================================================================
+{
+    const lastName = {
+        config: 'salary_hub_config',
+        expenses: 'salary_hub_expenses',
+        history: 'salary_hub_history',
+        monthlyData: 'salary_hub_monthly_data',
+        currentMonth: 'salary_hub_current_month',
+        pin: 'salary_hub_pin_config',
+        otPromptConfig: 'salary_hub_ot_prompt_config',
+        otPromptLog: 'salary_hub_ot_prompt_log',
+        pushState: 'salary_hub_push_state',
+        pushPendingUnsubs: 'salary_hub_push_pending_unsubs'
+    };
+    const reloadSource = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8') + `
+globalThis.__reloadApi = {
+    state,
+    initializeMonthSelector,
+    loadDataFromLocalStorage,
+    hydrateCurrentMonth,
+    persistCurrentMonth,
+    normalizeMonthLabel,
+    syncSlidersToState,
+    saveDataToLocalStorage,
+    getCurrentPayPeriodMonth,
+    DEFAULT_INPUTS
+};
+`;
+
+    function createReloadContext(now, initialStorage = {}) {
+        const RealDate = Date;
+        class FakeDate extends RealDate {
+            constructor(...args) {
+                if (args.length === 0) super(now);
+                else super(...args);
+            }
+            static now() { return now; }
+        }
+        const storage = {};
+        for (const [key, value] of Object.entries(initialStorage)) storage[key] = String(value);
+        const elements = {
+            currentMonthSelect: { value: '', innerHTML: '' },
+            inputDaysWorked: { value: '0' },
+            inputDaysWorkedNum: { value: '0' },
+            inputHalfDays: { value: '0' },
+            inputHalfDaysNum: { value: '0' },
+            inputOtdays: { value: '0' },
+            inputOtdaysNum: { value: '0' },
+            inputWeekendDays: { value: '0' },
+            inputWeekendDaysNum: { value: '0' },
+            inputShiftDays: { value: '0' },
+            inputShiftDaysNum: { value: '0' },
+            inputBonus: { value: '0' }
+        };
+        const fallbackElement = () => ({
+            textContent: '',
+            innerHTML: '',
+            value: '0',
+            style: {},
+            classList: { add: () => {}, remove: () => {}, toggle: () => {} },
+            setAttribute: () => {},
+            addEventListener: () => {}
+        });
+        const ctx = {
+            console: { log: () => {}, warn: () => {}, error: () => {} },
+            document: {
+                addEventListener: () => {},
+                getElementById: (id) => elements[id] || fallbackElement(),
+                querySelectorAll: () => [],
+                querySelector: () => null,
+                documentElement: { getAttribute: () => 'dark' }
+            },
+            window: { addEventListener: () => {} },
+            localStorage: {
+                getItem: (key) => Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null,
+                setItem: (key, value) => { storage[key] = String(value); },
+                removeItem: (key) => { delete storage[key]; }
+            },
+            setTimeout: () => 0,
+            clearTimeout: () => {},
+            confirm: () => true,
+            performance: { now: () => now },
+            requestAnimationFrame: () => {},
+            Date: FakeDate,
+            Math,
+            JSON
+        };
+        vm.createContext(ctx);
+        vm.runInContext(reloadSource, ctx);
+        return { api: ctx.__reloadApi, storage, elements };
+    }
+
+    // 1) User's bug: Dec 17, 2026 (after the 16th) is pay period January 2570.
+    // Data saved under 'มกราคม 2570' must be shown on reopen (old bug defaulted to calendar December 2569 and showed 0.00).
+    {
+        const savedInputsJan = {
+            ...testApi.DEFAULT_INPUTS,
+            daysWorked: 22,
+            halfDays: 1,
+            otDays: 7,
+            weekendDays: 2,
+            shiftDays: 3,
+            bonus: 1234
+        };
+        const savedInputsDec = { ...testApi.DEFAULT_INPUTS, daysWorked: 18, otDays: 1 };
+        const initialStorage = {
+            [lastName.monthlyData]: JSON.stringify({
+                'ธันวาคม 2569': { inputs: savedInputsDec, expenses: [], calendar: {} },
+                'มกราคม 2570': { inputs: savedInputsJan, expenses: [], calendar: {} }
+            })
+        };
+        const { api, storage, elements } = createReloadContext(new Date(2026, 11, 17, 10, 0, 0).getTime(), initialStorage);
+        // Mirror DOMContentLoaded order: initialize selector first, then load data, then sync inputs.
+        api.initializeMonthSelector();
+        api.loadDataFromLocalStorage();
+        api.syncSlidersToState();
+        assert.equal(api.getCurrentPayPeriodMonth(), 'มกราคม 2570', 'Dec 17, 2026 belongs to January 2570 pay period');
+        assert.equal(api.state.currentMonth, 'มกราคม 2570', 'reopen after Dec 16 must select saved pay-period month January 2570, not calendar December 2569');
+        assert.equal(elements.currentMonthSelect.value, 'มกราคม 2570', 'month dropdown must show January 2570');
+        assert.match(elements.currentMonthSelect.innerHTML, /value="มกราคม 2570" selected/, 'January 2570 option must be marked selected');
+        assert.equal(api.state.inputs.daysWorked, 22, 'saved January daysWorked must load');
+        assert.equal(api.state.inputs.otDays, 7, 'saved January otDays must load');
+        assert.equal(api.state.inputs.weekendDays, 2, 'saved January weekendDays must load');
+        assert.equal(api.state.inputs.shiftDays, 3, 'saved January shiftDays must load');
+        assert.equal(api.state.inputs.halfDays, 1, 'saved January halfDays must load');
+        assert.equal(api.state.inputs.bonus, 1234, 'saved January bonus must load');
+        assert.equal(elements.inputDaysWorked.value, 22, 'daysWorked input must show saved value');
+        assert.equal(elements.inputOtdays.value, 7, 'otDays input must show saved value');
+        // Existing data for another month must be preserved byte-for-value after reload; no cross-month overwrite.
+        const savedAfterLoad = JSON.parse(storage[lastName.monthlyData]);
+        assert.equal(savedAfterLoad['ธันวาคม 2569'].inputs.daysWorked, 18, 'other saved month data must stay untouched');
+        assert.equal(savedAfterLoad['มกราคม 2570'].inputs.daysWorked, 22, 'active saved month data must stay intact');
+        // Saving data must persist the active month key so the next reopen returns to the same month.
+        api.saveDataToLocalStorage();
+        assert.equal(storage[lastName.currentMonth], JSON.stringify('มกราคม 2570'), 'saveDataToLocalStorage must persist current month key');
+    }
+
+    // 2) No stored month: fallback must be getCurrentPayPeriodMonth() for <16, >=16 and year rollover.
+    for (const [now, expectedMonth, label] of [
+        [new Date(2026, 11, 10, 9, 0, 0), 'ธันวาคม 2569', 'Dec 10 (<16)'],
+        [new Date(2026, 11, 16, 0, 0, 0), 'มกราคม 2570', 'Dec 16 (>=16 year rollover)'],
+        [new Date(2026, 11, 17, 10, 0, 0), 'มกราคม 2570', 'Dec 17 (>=16 year rollover)'],
+        [new Date(2027, 0, 1, 8, 0, 0), 'มกราคม 2570', 'Jan 1 (<16)'],
+        [new Date(2027, 0, 16, 8, 0, 0), 'กุมภาพันธ์ 2570', 'Jan 16 (>=16)']
+    ]) {
+        const { api, elements } = createReloadContext(now.getTime());
+        api.initializeMonthSelector();
+        api.loadDataFromLocalStorage();
+        assert.equal(api.state.currentMonth, expectedMonth, `fallback without stored month must use pay period for ${label}`);
+        assert.equal(elements.currentMonthSelect.value, expectedMonth, `dropdown must select pay-period fallback for ${label}`);
+        assert.equal(api.state.inputs.daysWorked, 0, 'blank fallback month must keep default inputs');
+    }
+
+    // 3) Stored month is used before fallback (even on a different pay-period date), and takes effect when loadData is called directly.
+    {
+        const storedInputs = { ...testApi.DEFAULT_INPUTS, daysWorked: 19, otDays: 4, bonus: 777 };
+        const initialStorage = {
+            [lastName.currentMonth]: JSON.stringify('ตุลาคม 2569'),
+            [lastName.monthlyData]: JSON.stringify({
+                'ตุลาคม 2569': { inputs: storedInputs, expenses: [], calendar: {} },
+                'มกราคม 2570': { inputs: { ...testApi.DEFAULT_INPUTS, daysWorked: 22 }, expenses: [], calendar: {} }
+            })
+        };
+        const { api, elements } = createReloadContext(new Date(2026, 11, 17, 10, 0, 0).getTime(), initialStorage);
+        api.loadDataFromLocalStorage();
+        api.syncSlidersToState();
+        assert.equal(api.state.currentMonth, 'ตุลาคม 2569', 'stored month must win over current pay-period fallback');
+        assert.equal(elements.currentMonthSelect.value, 'ตุลาคม 2569', 'dropdown must select stored month');
+        assert.equal(api.state.inputs.daysWorked, 19, 'inputs for stored month must load');
+        assert.equal(api.state.inputs.bonus, 777, 'saved bonus for stored month must load');
+        assert.equal(elements.inputDaysWorked.value, 19);
+    }
+
+    // 4) Selecting/switching month persists it; reopening returns to that month even if the calendar/pay-period differs.
+    {
+        const first = createReloadContext(new Date(2026, 11, 17, 10, 0, 0).getTime());
+        first.api.initializeMonthSelector();
+        first.api.loadDataFromLocalStorage();
+        assert.equal(first.api.state.currentMonth, 'มกราคม 2570');
+        first.api.state.currentMonth = 'มีนาคม 2570';
+        first.api.state.inputs.daysWorked = 21;
+        first.api.saveDataToLocalStorage();
+        assert.equal(first.storage[lastName.currentMonth], JSON.stringify('มีนาคม 2570'));
+        assert.equal(JSON.parse(first.storage[lastName.monthlyData])['มีนาคม 2570'].inputs.daysWorked, 21, 'saving must write active month data under its own key');
+
+        const second = createReloadContext(new Date(2026, 11, 17, 10, 0, 0).getTime(), first.storage);
+        second.api.initializeMonthSelector();
+        second.api.loadDataFromLocalStorage();
+        second.api.syncSlidersToState();
+        assert.equal(second.api.state.currentMonth, 'มีนาคม 2570', 'reopen must restore last saved non-pay-period month');
+        assert.equal(second.elements.currentMonthSelect.value, 'มีนาคม 2570');
+        assert.equal(second.api.state.inputs.daysWorked, 21, 'restored selected month inputs must match saved data');
+        assert.equal(second.elements.inputDaysWorked.value, 21);
+        const saved = JSON.parse(second.storage[lastName.monthlyData]);
+        assert.equal(saved['มกราคม 2570'].inputs.daysWorked, 0, 'switching to March must not write March data into January');
+        assert.equal(saved['มีนาคม 2570'].inputs.daysWorked, 21, 'saved March input must stay under March key');
+    }
+
+    // 5) Invalid/garbage stored month is ignored safely and falls back to current pay period.
+    for (const garbage of ['ไม่ใช่เดือน', 'มกราคม 20', 'มกราคม 2570<script>', '[object Object]', '']) {
+        const storage = { [lastName.currentMonth]: JSON.stringify(garbage) };
+        const { api, elements } = createReloadContext(new Date(2026, 11, 17, 10, 0, 0).getTime(), storage);
+        api.initializeMonthSelector();
+        api.loadDataFromLocalStorage();
+        assert.equal(api.state.currentMonth, 'มกราคม 2570', `invalid stored month ${JSON.stringify(garbage)} must fall back to pay period`);
+        assert.equal(elements.currentMonthSelect.value, 'มกราคม 2570');
+        assert.equal(api.normalizeMonthLabel(garbage), '', 'garbage month labels must normalize to empty string');
+    }
+
+    console.log('✓ Reopen month persistence + 16-15 pay-period fallback + stored month hydration regression verified');
+}
+
 console.log('\nAll New Features test assertions PASSED successfully!');
