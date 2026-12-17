@@ -2,6 +2,29 @@
 
 ---
 
+## 📅 2026-12-17 (iteration: OT prompt skip border non-text contrast low fix)
+* **คำสั่ง:** Ledger แจ้ง Probe PASS และ Audit PASS-WITH-NOTES เหลือ 1 note Low: ปุ่ม "ไม่ทำ" `.ot-btn-skip` โหมดสว่างตัวหนังสือ contrast 17:1 แต่ขอบ #cbd5e1/#94a3b8 ต่ำกว่า non-text 3:1; แก้ใน working tree บน HEAD `c33daf2` ห้าม commit/push/deploy/แตะ logic/HTML/ID/dark mode/หน้าอื่น; คง cache `salaryhub-v62`
+* **สิ่งที่ทำ:**
+  - `style.css` (light-mode `#otPromptModal` block): `.ot-btn-skip` เปลี่ยน border `#cbd5e1` → `#7b8794` (contrast 3.66:1 บน `#ffffff`, 3.50:1 บน `#f8fafc`) และ hover border-color `#94a3b8` → `#64748b` (contrast 4.76:1 บน `#ffffff`, 4.55:1 บน `#f8fafc`, 4.34:1 บน `#f1f5f9`); คงพื้น `#f8fafc`, ตัวหนังสือ `#0f172a`, hover bg `#f1f5f9`; dark rules/HTML/ID/หน้าอื่นไม่แตะ; ไม่ bump cache เพราะ `salaryhub-v62` ยังเป็นชุดเปลี่ยนแปลง light-mode ที่ยังไม่ commit/deploy
+  - `tests/web-push.test.js`: อัปเดต assertion สีขอบ skip rest/hover เป็น `#7b8794`/`#64748b`; เพิ่มการคำนวณ non-text contrast ของขอบ skip rest/hover ≥3:1 กับพื้น `#ffffff`, `#f8fafc`, `#f1f5f9` + text contrast บน hover bg ≥4.5 และคง text contrast AA เดิมทั้งหมด
+  - Docs: `docs/HANDOVER.md`, `PROGRESS.md`, `WORK_LOG.md` อัปเดตค่าสีขอบ skip และผล non-text contrast (README ไม่ได้ระบุค่าขอบปุ่มนี้ จึงไม่เปลี่ยน)
+* **ไฟล์ที่แก้ไข:** `style.css`, `tests/web-push.test.js`, `docs/HANDOVER.md`, `PROGRESS.md`, `WORK_LOG.md` (`www/` rebuild sync; `sw.js`/cache คง `salaryhub-v62`)
+* **สถานะ:** แก้ใน working tree แล้ว ยังไม่ commit/push/deploy
+
+---
+
+## 📅 2026-12-17 (iteration: light-mode OT prompt modal brighter colors + cache v62)
+* **คำสั่ง:** Ledger แจ้งเจ้าของส่งภาพหน้าจอ iPhone ของป๊อปอัป "วันนี้คุณทำโอที (OT) หรือไม่?" โหมดสว่างแล้วสั่ง "ปรับสีให้มันขาวสว่างกว่านี้"; repo working tree สะอาดบน HEAD `c33daf2` (redesign + SW v61 ขึ้น production แล้ว); แก้เฉพาะ CSS/สีป๊อปอัป OT prompt ห้ามแตะ logic/ข้อความ/ID/HTML structure/payroll/OT/push/API/storage/ปุ่มหรือหน้าอื่น; bump cache v61→v62; อัปเดต docs/tests; ห้าม commit/push/deploy เอง
+* **สิ่งที่ทำ:**
+  - `style.css`: เพิ่ม block ท้ายไฟล์ "Light mode: OT prompt modal (bright clean white card)" selector ทุกตัวขึ้นต้น `[data-theme="light"] #otPromptModal` เท่านั้น: overlay `rgba(15,23,42,0.52)`; `.ot-prompt-modal-content` พื้น `#ffffff` border `#e2e8f0` color `#0f172a` shadow `0 24px 64px rgba(15,23,42,0.26), 0 8px 20px rgba(15,23,42,0.12)`; title `#0f172a`, desc `#475569`; date badge `#f1f5f9`/border `#e2e8f0`/text `#334155`; close button `#f1f5f9`/border `#e2e8f0`/icon `#475569` hover `#e2e8f0`/`#0f172a`; icon badge `linear-gradient(135deg,#eff6ff,#dbeafe)`/border `#bfdbfe`/icon `#005bb5`; confirm blue `linear-gradient(135deg,#0066cc,#0052a3)` text `#fff` (hover `#005bb5→#004a94`, filter none); skip `#f8fafc`/border `#7b8794`/text `#0f172a` hover `#f1f5f9`/border `#64748b`; later `#475569` hover `#0f172a` + `#f8fafc`; focus-visible outline `#0f766e`; dark-mode/other-modal rules ไม่แตะ
+  - `sw.js`: `CACHE_NAME` `salaryhub-v61` → `salaryhub-v62` (push handlers ไม่แตะ)
+  - `tests/web-push.test.js`: อัปเดต cache assertions/comment/log เป็น v62 และตรวจ v61/v60 ไม่เหลือ; เพิ่ม static block ตรวจ markup classes ของ `#otPromptModal` ครบ, ทุก selector ใน light block อยู่ใต้ `[data-theme="light"] #otPromptModal` (ไม่ leaked ไป id/หน้า/Modal อื่น), สีการ์ด/badge/close/confirm/skip/later/overlay ครบ, dark base rules เดิมยังอยู่, และคำนวณ WCAG contrast ของคู่สีหลัก ≥4.5 (title 17.85, desc 7.58, date 9.45, close 6.92, confirm 5.57/7.68, skip 17.06, icon 5.44, later 7.58)
+  - Docs: `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` อัปเดตสี OT prompt light mode, cache v62, สถานะ production `c33daf2` + งานนี้ยังใน working tree รอ owner/deploy
+* **ไฟล์ที่แก้ไข:** `style.css`, `sw.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` (`www/` rebuild sync; `index.html`/`app.js`/API ไม่แก้)
+* **สถานะ:** แก้ใน working tree บน HEAD `c33daf2` แล้ว ยังไม่ commit/push/deploy; ไม่ได้เปิด browser จริงรอบนี้ ตรวจด้วย static CSS + contrast calculation (Probe เคยตรวจ layout browser รอบ redesign ผ่าน desktop 1920px/mobile 375px)
+
+---
+
 ## 📅 2026-12-16 (iteration: OT reminder UI Inspector low polish)
 * **คำสั่ง:** Ledger แจ้ง Inspector PASS-WITH-NOTES ไม่มี blocker พร้อม 2 notes ระดับ Low ก่อนเสนอเจ้าของ: ปุ่ม secondary light mode กลืนการ์ดขาวเมื่อเปิด Push, docs ยังมีข้อความ stale ก่อน Probe browser check/deploy และ ESM fix; แก้ใน working tree บน HEAD `cbca5ce` ห้าม commit/push/deploy/แตะ logic-state-push-API-schema/ID เดิม
 * **สิ่งที่ทำ:**

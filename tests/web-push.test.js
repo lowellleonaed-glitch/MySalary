@@ -2040,12 +2040,13 @@ async function runMain() {
     }
 
     // ------------------------------------------------------------------
-    // 14. Service Worker VM tests (v61, push, click, /api bypass, pushsubscriptionchange)
+    // 14. Service Worker VM tests (v62, push, click, /api bypass, pushsubscriptionchange)
     // ------------------------------------------------------------------
     {
         const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v61';/, 'sw.js cache must be bumped to salaryhub-v61');
-        assert.equal(swCode.includes("salaryhub-v60"), false, 'old cache version must not remain');
+        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v62';/, 'sw.js cache must be bumped to salaryhub-v62');
+        assert.equal(swCode.includes('salaryhub-v61'), false, 'old v61 cache version must not remain');
+        assert.equal(swCode.includes('salaryhub-v60'), false, 'old v60 cache version must not remain');
         assert.match(swCode, /addEventListener\('pushsubscriptionchange'/, 'sw.js must handle pushsubscriptionchange');
         assert.match(swCode, /\/api\/push\/public-key/, 'SW must fetch public key for resubscribe');
         assert.match(swCode, /\/api\/push\/resubscribe/, 'SW must call resubscribe endpoint');
@@ -2256,7 +2257,7 @@ async function runMain() {
         });
         await changeWait4;
         assert.equal(sw7.calls.fetch.length, 0);
-        console.log('OK sw.js v61 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
+        console.log('OK sw.js v62 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
     }
 
     // ------------------------------------------------------------------
@@ -2373,6 +2374,108 @@ async function runMain() {
             }
         }
         console.log('OK OT reminder UI redesign: preserved IDs, summary/order, concise copy/details, accessible controls, theme/focus/reduced-motion CSS, menu badge, www sync verified');
+    }
+
+    // ------------------------------------------------------------------
+    // 15b. Light-mode OT prompt modal colors (bright white card, scoped to #otPromptModal, WCAG AA contrast)
+    // ------------------------------------------------------------------
+    {
+        const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+        const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+        // Modal markup/classes targeted by the light-mode rules must stay intact (no HTML/logic changes needed).
+        for (const snippet of [
+            '<div class="modal" id="otPromptModal">',
+            '<div class="modal-content glass-panel ot-prompt-modal-content">',
+            'class="ot-prompt-icon-badge"',
+            'class="ot-prompt-date-badge" id="otPromptDateBadge"',
+            'class="close-btn" id="closeOtPromptModalBtn"',
+            'class="btn btn-primary ot-btn-confirm" id="btnOtPromptYes"',
+            'class="btn btn-secondary ot-btn-skip" id="btnOtPromptNo"',
+            'class="ot-prompt-later-btn" id="btnOtPromptLater"'
+        ]) {
+            assert.ok(html.includes(snippet), `OT prompt modal markup must keep: ${snippet}`);
+        }
+        const markerIndex = css.lastIndexOf('/*', css.lastIndexOf('Light mode: OT prompt modal (bright clean white card)'));
+        assert.ok(markerIndex > 0, 'light-mode OT prompt CSS section must exist at end of style.css');
+        const lightCssRaw = css.slice(markerIndex);
+        const lightCss = lightCssRaw.replace(/\/\*[\s\S]*?\*\//g, '');
+        assert.equal(/@media|@keyframes/.test(lightCss), false, 'OT prompt light-mode block must contain plain scoped rules only');
+        const ruleMap = new Map();
+        for (const match of lightCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+            const selectors = match[1].split(',').map((s) => s.trim()).filter(Boolean);
+            const body = match[2].trim();
+            for (const selector of selectors) {
+                assert.ok(selector.startsWith('[data-theme="light"] #otPromptModal'), `OT prompt light rule must be scoped to [data-theme="light"] #otPromptModal: ${selector}`);
+                assert.equal(ruleMap.has(selector), false, `duplicate light rule: ${selector}`);
+                ruleMap.set(selector, body);
+            }
+        }
+        const bodyOf = (suffix) => ruleMap.get(`[data-theme="light"] #otPromptModal${suffix}`) || '';
+        const has = (suffix, re, label) => assert.match(bodyOf(suffix), re, `light-mode OT prompt ${label}`);
+        // Overlay + card: bright clean white surface, soft border/shadow, dark readable text.
+        has('', /background:\s*rgba\(15,\s*23,\s*42,\s*0\.52\);/, 'overlay must be slightly lighter than dark backdrop');
+        has(' .ot-prompt-modal-content', /background:\s*#ffffff;/, 'card must be clean white');
+        has(' .ot-prompt-modal-content', /border:\s*1px solid #e2e8f0;/, 'card border must be soft light');
+        has(' .ot-prompt-modal-content', /box-shadow:\s*0 24px 64px rgba\(15,\s*23,\s*42,\s*0\.26\)/, 'card must have soft deeper shadow');
+        has(' .ot-prompt-title', /color:\s*#0f172a;/, 'title must be dark');
+        has(' .ot-prompt-desc', /color:\s*#475569;/, 'description must be readable');
+        // Close button, icon badge, date badge.
+        has(' .ot-prompt-header .close-btn', /background:\s*#f1f5f9;[\s\S]*border:\s*1px solid #e2e8f0;[\s\S]*color:\s*#475569;/, 'close button light surface/icon');
+        has(' .ot-prompt-header .close-btn:hover', /background:\s*#e2e8f0;[\s\S]*color:\s*#0f172a;/, 'close button hover');
+        has(' .ot-prompt-icon-badge', /background:\s*linear-gradient\(135deg, #eff6ff, #dbeafe\);[\s\S]*border:\s*1px solid #bfdbfe;[\s\S]*color:\s*#005bb5;/, 'clock badge light blue surface/border/icon');
+        has(' .ot-prompt-date-badge', /background:\s*#f1f5f9;[\s\S]*border:\s*1px solid #e2e8f0;[\s\S]*color:\s*#334155;/, 'date badge light surface/border/text');
+        // Buttons: primary blue stays vivid but AA; skip gets clear outline; later darkens.
+        has(' .ot-btn-confirm', /background:\s*linear-gradient\(135deg, #0066cc, #0052a3\);[\s\S]*color:\s*#ffffff;/, 'primary confirm stays vivid blue with white text');
+        has(' .ot-btn-confirm:hover', /background:\s*linear-gradient\(135deg, #005bb5, #004a94\);[\s\S]*filter:\s*none;/, 'primary confirm hover stays dark enough');
+        has(' .ot-btn-skip', /background:\s*#f8fafc;[\s\S]*border:\s*1px solid #7b8794;[\s\S]*color:\s*#0f172a;/, 'skip button clear light surface/border/text');
+        has(' .ot-btn-skip:hover', /background:\s*#f1f5f9;[\s\S]*border-color:\s*#64748b;[\s\S]*color:\s*#0f172a;/, 'skip button hover');
+        has(' .ot-prompt-later-btn', /color:\s*#475569;/, 'later button darker text');
+        has(' .ot-prompt-later-btn:hover', /color:\s*#0f172a;[\s\S]*background:\s*#f8fafc;/, 'later button hover');
+        // Dark-mode base rules untouched: original dark card/shadow still present before the light block.
+        const darkCss = css.slice(0, markerIndex);
+        assert.match(darkCss, /\.ot-prompt-modal-content \{[\s\S]{0,320}box-shadow:\s*0 20px 48px rgba\(0,\s*0,\s*0,\s*0\.4\)/, 'original dark OT prompt card style must remain unchanged');
+        assert.match(darkCss, /\.ot-btn-skip \{[\s\S]{0,320}background:\s*rgba\(255,\s*255,\s*255,\s*0\.06\)/, 'original dark skip button style must remain unchanged');
+        // Every selector added for light OT prompt rules mentions #otPromptModal (no leakage to other modals/settings).
+        for (const selector of ruleMap.keys()) {
+            assert.ok(selector.includes('#otPromptModal'), `light rule escaped OT prompt modal scope: ${selector}`);
+            assert.equal(/#(?!otPromptModal\b)[A-Za-z]/.test(selector), false, `light rule must not target another id: ${selector}`);
+        }
+        // WCAG AA contrast calculations for light-mode text/buttons.
+        const luminance = (hex) => {
+            const channels = hex.replace('#', '').match(/../g).map((part) => parseInt(part, 16) / 255)
+                .map((v) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)));
+            return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+        };
+        const contrast = (a, b) => {
+            const la = luminance(a);
+            const lb = luminance(b);
+            return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+        };
+        for (const [fg, bg, min, label] of [
+            ['#0f172a', '#ffffff', 12, 'title on white'],
+            ['#475569', '#ffffff', 7, 'description on white'],
+            ['#334155', '#f1f5f9', 7, 'date badge text'],
+            ['#475569', '#f1f5f9', 4.5, 'close icon on light circle'],
+            ['#ffffff', '#0066cc', 4.5, 'confirm text on blue start'],
+            ['#ffffff', '#0052a3', 4.5, 'confirm text on blue end'],
+            ['#0f172a', '#f8fafc', 12, 'skip text on light button'],
+            ['#005bb5', '#dbeafe', 4.5, 'clock icon on light blue badge'],
+            ['#475569', '#ffffff', 4.5, 'later text on white']
+        ]) {
+            assert.ok(contrast(fg, bg) >= min, `${label} contrast ${contrast(fg, bg).toFixed(2)} must be >= ${min}`);
+        }
+        // Border non-text contrast (WCAG 2.2 SC 1.4.11): skip border must be >= 3:1 against card and button surfaces.
+        const skipMatch = bodyOf(' .ot-btn-skip').match(/border:\s*1px solid (#[0-9a-f]{6});/i);
+        const skipHoverMatch = bodyOf(' .ot-btn-skip:hover').match(/border-color:\s*(#[0-9a-f]{6});/i);
+        assert.ok(skipMatch && skipHoverMatch, 'skip rest/hover border colors must be present');
+        const skipBorder = skipMatch[1].toLowerCase();
+        const skipHoverBorder = skipHoverMatch[1].toLowerCase();
+        for (const surface of ['#ffffff', '#f8fafc', '#f1f5f9']) {
+            assert.ok(contrast(skipBorder, surface) >= 3, `skip rest border ${skipBorder} on ${surface} must be >= 3:1 (got ${contrast(skipBorder, surface).toFixed(2)})`);
+            assert.ok(contrast(skipHoverBorder, surface) >= 3, `skip hover border ${skipHoverBorder} on ${surface} must be >= 3:1 (got ${contrast(skipHoverBorder, surface).toFixed(2)})`);
+        }
+        assert.ok(contrast('#0f172a', '#f1f5f9') >= 4.5, 'skip hover text must stay AA readable');
+        console.log('OK light-mode OT prompt modal: bright white card/soft border+shadow, light inner badges/buttons, scoped to #otPromptModal, dark rules unchanged, contrast AA >=4.5 + skip border non-text >=3:1 verified');
     }
 
     // Client VM harness
