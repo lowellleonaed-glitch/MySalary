@@ -2040,11 +2040,12 @@ async function runMain() {
     }
 
     // ------------------------------------------------------------------
-    // 14. Service Worker VM tests (v63, push, click, /api bypass, pushsubscriptionchange)
+    // 14. Service Worker VM tests (v64, push, click, /api bypass, pushsubscriptionchange)
     // ------------------------------------------------------------------
     {
         const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v63';/, 'sw.js cache must be bumped to salaryhub-v63');
+        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v64';/, 'sw.js cache must be bumped to salaryhub-v64');
+        assert.equal(swCode.includes('salaryhub-v63'), false, 'old v63 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v62'), false, 'old v62 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v61'), false, 'old v61 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v60'), false, 'old v60 cache version must not remain');
@@ -2116,6 +2117,7 @@ async function runMain() {
         }
         assert.equal(sw1.calls.notifications.length, 3);
         assert.equal(sw1.calls.notifications[0].title, 'SalaryHub');
+        assert.deepEqual(Object.keys(sw1.calls.notifications[0].options).sort(), ['badge', 'body', 'data', 'icon', 'tag', 'vibrate'], 'push notification must keep all existing options and add vibrate');
         for (const notification of sw1.calls.notifications) {
             assert.match(notification.title, /^SalaryHub$/);
             assert.ok(notification.options.body.includes('โอที'));
@@ -2124,6 +2126,7 @@ async function runMain() {
             assert.equal(notification.options.tag, 'salaryhub-ot-reminder');
             assert.equal(notification.options.data.url, './');
             assert.deepEqual(Object.keys(notification.options.data), ['url']);
+            assert.deepEqual(Array.from(notification.options.vibrate), [200, 100, 200], 'push notification must use vibration pattern [200, 100, 200]');
         }
 
         // notificationclick: focus existing same-origin window else openWindow('./').
@@ -2258,7 +2261,7 @@ async function runMain() {
         });
         await changeWait4;
         assert.equal(sw7.calls.fetch.length, 0);
-        console.log('OK sw.js v63 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
+        console.log('OK sw.js v64 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
     }
 
     // ------------------------------------------------------------------

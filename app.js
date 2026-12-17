@@ -3559,6 +3559,26 @@ function formatThaiDateDisplay(date = new Date()) {
     return `${dName}ที่ ${d} ${m} ${y}`;
 }
 
+const OT_PROMPT_VIBRATION_PATTERN = [200, 100, 200];
+
+function vibrateOtPrompt() {
+    if (typeof navigator === 'undefined' || !navigator || typeof navigator.vibrate !== 'function') return false;
+    try {
+        return navigator.vibrate(OT_PROMPT_VIBRATION_PATTERN);
+    } catch {
+        return false;
+    }
+}
+
+function stopOtPromptVibration() {
+    if (typeof navigator === 'undefined' || !navigator || typeof navigator.vibrate !== 'function') return false;
+    try {
+        return navigator.vibrate(0);
+    } catch {
+        return false;
+    }
+}
+
 function shouldShowDailyOtPrompt() {
     if (!state.otPromptConfig || !state.otPromptConfig.enabled) return false;
     if (state.isLocked) return false;
@@ -3610,11 +3630,14 @@ function openOtPromptModal(force = false) {
         hrsLabel.textContent = otHrs;
     }
 
+    const wasOpen = !!(modal.style.display && modal.style.display !== 'none');
     modal.style.display = 'flex';
+    if (!wasOpen && !state.isLocked) vibrateOtPrompt();
     initLucideIcons();
 }
 
 function closeOtPromptModal() {
+    stopOtPromptVibration();
     const modal = document.getElementById('otPromptModal');
     if (modal) {
         modal.style.display = 'none';

@@ -2,6 +2,19 @@
 
 ---
 
+## 📅 2026-12-17 (iteration: OT reminder vibration alert — in-app prompt + push notification)
+* **คำสั่ง:** เจ้าของขอ "เพิ่มระบบสั่นแจ้งเตือนเมื่อถึงเวลาเตือนโอทีด้วยได้มั้ย" — ทำใน working tree บน HEAD `5ee42e2` (production deployed 5ee42e2, cache salaryhub-v63) ห้าม commit/push/deploy; narrow scope ไม่เพิ่ม UI/toggle/สิทธิ์/storage key ใหม่, ไม่แตะสูตรเงินเดือน/สี/PIN/API push/lib/push.js/ข้อมูลเดิม
+* **สิ่งที่ทำ:**
+  - `app.js`: เพิ่ม `OT_PROMPT_VIBRATION_PATTERN = [200, 100, 200]`, `vibrateOtPrompt()` และ `stopOtPromptVibration()` เรียก `navigator.vibrate` แบบ defensive (ตรวจ typeof navigator + function + try/catch); `openOtPromptModal()` ตรวจ `wasOpen` จาก `modal.style.display` ก่อนตั้ง flex แล้วสั่นเฉพาะเปิดใหม่และ `!state.isLocked` (ปุ่มทดสอบ `openOtPromptModal(true)` จึงสั่นด้วย; `checkDailyOtPrompt()` ซ้ำทุก ~30 วิขณะเปิดค้างไม่สั่นซ้ำ); `closeOtPromptModal()` เรียก `stopOtPromptVibration()` (`navigator.vibrate(0)`) และถูกเรียกจาก answer/close/snooze; ไม่สั่นเมื่อ reminder ปิด/ก่อนเวลา/ตอบแล้ว/snooze/ล็อก PIN; snooze ครบ 1 ชม. แล้วรอบถัดไปสั่นใหม่ตามปกติ
+  - `sw.js`: push handler เพิ่ม `vibrate: [200, 100, 200]` ใน `self.registration.showNotification(title, {...})` โดยคง title/body/icon/badge/tag/data เดิม; bump `CACHE_NAME` `salaryhub-v63` → `salaryhub-v64` (ไม่แตะ notificationclick/pushsubscriptionchange และ payload/ฝั่งส่ง)
+  - `tests/new-features.test.js`: เพิ่ม focused regression ด้วย VM context + FakeDate/clock/navigator vibrate spy ครอบคลุม: due open เรียก `[200,100,200]` ครั้งเดียว, เรียก `checkDailyOtPrompt()` ซ้ำขณะ modal เปิดค้างไม่เรียกซ้ำ, close/answer/snooze เรียก `vibrate(0)`, เปิดใหม่/test (`openOtPromptModal(true)`) สั่นอีก, snooze หมดเวลาแล้วสั่นใหม่, ไม่สั่นเมื่อ disabled/ก่อนเวลา/ตอบแล้ว/snoozed/locked, และ navigator ไม่มี/vibrate ไม่มี/vibrate throw ไม่ crash
+  - `tests/web-push.test.js`: อัปเดต cache assertions/comment/log เป็น v64 + ตรวจ v63/v62/v61/v60 ไม่เหลือ; เพิ่ม assertion push `showNotification` options มี `vibrate: [200,100,200]` และ keys `badge/body/data/icon/tag` เดิมครบไม่หาย
+  - Docs: `README.md` (ฟีเจอร์สั่น + cache v64 + ข้อจำกัด iOS จริง), `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` ระบุ production `5ee42e2`, งานนี้ working tree รอ owner, last verified 2026-12-17
+* **ไฟล์ที่แก้ไข:** `app.js`, `sw.js`, `tests/new-features.test.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` (`www/` rebuild sync)
+* **สถานะ:** แก้ใน working tree บน HEAD `5ee42e2` แล้ว ยังไม่ commit/push/deploy; ข้อจำกัด: Safari/iOS ไม่รองรับ Vibration API และ `showNotification options.vibrate` (iPhone สั่น/มีเสียงตามการตั้งค่าเครื่องเมื่อ push เข้ามาเอง; Android/Chrome ใช้ pattern ได้ตามระบบ)
+
+---
+
 ## 📅 2026-12-17 (iteration: bugfix data appears lost after reopening app — month persistence + pay-period default)
 * **คำสั่ง:** Ledger แจ้งผู้ใช้ "ข้อมูลหายหลังจากออกเข้าแอพใหม่" — บันทึก/ซิงก์เดือน "มกราคม 2570" (รายรับ ฿17,940.63) แล้ว reopen ได้ "ธันวาคม 2569" ค่า 0.00; Probe ยืนยัน root cause: `initializeMonthSelector -> populateMonthSelector` ใช้ defaultCurrentMonth เป็นเดือนปฏิทินปัจจุบันก่อนโหลดข้อมูล และไม่ persist `state.currentMonth`; แก้ narrowest layer ใน working tree บน HEAD `523f03f` ห้าม commit/push/deploy/แตะสูตรเงินเดือน/หน้าตา/แจ้งเตือน/PIN/ข้อมูลเดิม
 * **สิ่งที่ทำ:**
@@ -11,7 +24,7 @@
   - `tests/web-push.test.js`: อัปเดต cache assertion/comment/log เป็น v63 และตรวจ v62/v61/v60 ไม่เหลือ
   - Docs: `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` อัปเดต bugfix/คีย์ `salary_hub_current_month`/cache v63/สถานะ production `523f03f` + งานนี้ยังใน working tree รอ owner
 * **ไฟล์ที่แก้ไข:** `app.js`, `sw.js`, `tests/new-features.test.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` (`www/` rebuild sync)
-* **สถานะ:** แก้ใน working tree บน HEAD `523f03f` แล้ว ยังไม่ commit/push/deploy
+* **สถานะ:** แก้ใน working tree บน HEAD `523f03f` แล้ว ยังไม่ commit/push/deploy — ต่อมา owner commit/deploy production ที่ `5ee42e2` (SW v63)
 
 ---
 

@@ -3,7 +3,7 @@
  * Version 1.0.0
  */
 
-const CACHE_NAME = 'salaryhub-v63';
+const CACHE_NAME = 'salaryhub-v64';
 const STATIC_ASSETS = [
     './',
     './index.html',
@@ -124,7 +124,8 @@ self.addEventListener('push', (event) => {
             icon: './icon-192.png',
             badge: './icon-192.png',
             tag: 'salaryhub-ot-reminder',
-            data: { url: './' }
+            data: { url: './' },
+            vibrate: [200, 100, 200]
         })
     );
 });

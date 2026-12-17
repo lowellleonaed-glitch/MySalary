@@ -553,4 +553,218 @@ globalThis.__reloadApi = {
     console.log('✓ Reopen month persistence + 16-15 pay-period fallback + stored month hydration regression verified');
 }
 
+// ==========================================================================
+// Focused regression: vibration on daily OT prompt (new: [200, 100, 200], stop on close/answer/snooze, defensive)
+// ==========================================================================
+{
+    const VIBRATION_PATTERN = [200, 100, 200];
+    const normVibration = (value) => JSON.parse(JSON.stringify(value));
+    const vibrationSource = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8') + `
+globalThis.__otVibe = {
+    state,
+    shouldShowDailyOtPrompt,
+    checkDailyOtPrompt,
+    openOtPromptModal,
+    closeOtPromptModal,
+    snoozeDailyOtPrompt,
+    handleDailyOtPromptAnswer,
+    saveOtPromptLog,
+    getOtPromptLog,
+    OT_PROMPT_VIBRATION_PATTERN
+};
+`;
+
+    function createOtPromptVibrationContext({ nowMs, includeNavigator = true, hasVibrate = true, vibrateThrows = false, initialStorage = {} }) {
+        const clock = { nowMs };
+        const RealDate = Date;
+        class FakeDate extends RealDate {
+            constructor(...args) {
+                if (args.length === 0) super(clock.nowMs);
+                else super(...args);
+            }
+            static now() { return clock.nowMs; }
+        }
+        const vibrateCalls = [];
+        const storage = {};
+        for (const [key, value] of Object.entries(initialStorage)) storage[key] = String(value);
+        const modal = { style: { display: '' } };
+        const elements = {
+            otPromptModal: modal,
+            otPromptDateBadge: { textContent: '' },
+            otPromptHoursLabel: { textContent: '' },
+            appToast: { classList: { add: () => {}, remove: () => {} }, style: {} },
+            toastMessage: { textContent: '' },
+            toastIcon: { setAttribute: () => {} }
+        };
+        const fallbackElement = () => ({
+            textContent: '',
+            innerHTML: '',
+            value: '0',
+            disabled: false,
+            style: {},
+            className: '',
+            classList: { add: () => {}, remove: () => {}, toggle: () => {} },
+            setAttribute: () => {},
+            addEventListener: () => {}
+        });
+        const ctx = {
+            console: { log: () => {}, warn: () => {}, error: () => {} },
+            document: {
+                addEventListener: () => {},
+                getElementById: (id) => elements[id] || fallbackElement(),
+                querySelectorAll: () => [],
+                querySelector: () => null,
+                documentElement: { getAttribute: () => 'dark' },
+                hidden: false
+            },
+            window: { addEventListener: () => {} },
+            localStorage: {
+                getItem: (key) => Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null,
+                setItem: (key, value) => { storage[key] = String(value); },
+                removeItem: (key) => { delete storage[key]; }
+            },
+            setTimeout: () => 0,
+            clearTimeout: () => {},
+            confirm: () => true,
+            performance: { now: () => clock.nowMs },
+            requestAnimationFrame: () => {},
+            Date: FakeDate,
+            Math,
+            JSON,
+            Intl
+        };
+        if (includeNavigator) {
+            ctx.navigator = hasVibrate
+                ? {
+                    vibrate(pattern) {
+                        vibrateCalls.push(Array.isArray(pattern) ? Array.from(pattern) : pattern);
+                        if (vibrateThrows) throw new Error('vibration blocked');
+                        return true;
+                    }
+                }
+                : {};
+        }
+        vm.createContext(ctx);
+        vm.runInContext(vibrationSource, ctx);
+        const api = ctx.__otVibe;
+        api.state.otPromptConfig = { enabled: true, time: '17:00', lastPromptDate: null };
+        api.state.currentMonth = 'มกราคม 2570';
+        return { api, vibrateCalls, modal, clock, storage };
+    }
+
+    const dueMs = new Date(2026, 11, 17, 17, 5, 0).getTime();
+
+    // 1) Due check opens and vibrates once; repeated check while modal is open must NOT vibrate again.
+    {
+        const { api, vibrateCalls, modal } = createOtPromptVibrationContext({ nowMs: dueMs });
+        assert.deepEqual(normVibration(api.OT_PROMPT_VIBRATION_PATTERN), VIBRATION_PATTERN, 'OT prompt vibration pattern constant must be [200, 100, 200]');
+        assert.equal(api.shouldShowDailyOtPrompt(), true);
+        api.checkDailyOtPrompt();
+        assert.equal(modal.style.display, 'flex');
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN], 'due OT prompt must vibrate once with [200, 100, 200]');
+        api.checkDailyOtPrompt();
+        api.checkDailyOtPrompt();
+        api.checkDailyOtPrompt();
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN], 'repeated 30s checks while modal stays open must not vibrate again');
+        assert.equal(modal.style.display, 'flex');
+    }
+
+    // 2) Close stops vibration with vibrate(0); explicit test/force open vibrates again later.
+    {
+        const { api, vibrateCalls, modal } = createOtPromptVibrationContext({ nowMs: dueMs });
+        api.checkDailyOtPrompt();
+        api.closeOtPromptModal();
+        assert.equal(modal.style.display, 'none');
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN, 0], 'closing modal must call navigator.vibrate(0)');
+        api.openOtPromptModal(true);
+        assert.equal(modal.style.display, 'flex');
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN, 0, VIBRATION_PATTERN], 'test/reopen after close must vibrate again');
+    }
+
+    // 3) Answering stops vibration and marks today answered -> later checks do not vibrate.
+    {
+        const { api, vibrateCalls, modal } = createOtPromptVibrationContext({ nowMs: dueMs });
+        api.checkDailyOtPrompt();
+        api.handleDailyOtPromptAnswer(false);
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN, 0], 'answering must stop vibration');
+        assert.equal(modal.style.display, 'none');
+        api.checkDailyOtPrompt();
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN, 0], 'answered day must not vibrate again');
+    }
+
+    // 4) Snoozing stops vibration; while snoozed no vibrate; after 1 hour expires, next check vibrates again normally.
+    {
+        const { api, vibrateCalls, modal, clock } = createOtPromptVibrationContext({ nowMs: dueMs });
+        api.checkDailyOtPrompt();
+        api.snoozeDailyOtPrompt();
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN, 0], 'snoozing must stop vibration');
+        api.checkDailyOtPrompt();
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN, 0], 'snoozed state must not vibrate');
+        clock.nowMs += 60 * 60 * 1000 + 1000;
+        api.checkDailyOtPrompt();
+        assert.equal(modal.style.display, 'flex');
+        assert.deepEqual(normVibration(vibrateCalls), [VIBRATION_PATTERN, 0, VIBRATION_PATTERN], 'after snooze expires, due prompt must vibrate again');
+    }
+
+    // 5) No vibration when reminder disabled, before time, answered, snoozed or PIN locked.
+    {
+        // disabled
+        const disabled = createOtPromptVibrationContext({ nowMs: dueMs });
+        disabled.api.state.otPromptConfig.enabled = false;
+        disabled.api.checkDailyOtPrompt();
+        assert.deepEqual(disabled.vibrateCalls, [], 'disabled reminder must not vibrate');
+        assert.notEqual(disabled.modal.style.display, 'flex');
+
+        // before time (16:59 vs 17:00)
+        const earlyMs = new Date(2026, 11, 17, 16, 59, 0).getTime();
+        const early = createOtPromptVibrationContext({ nowMs: earlyMs });
+        early.api.checkDailyOtPrompt();
+        assert.deepEqual(early.vibrateCalls, [], 'before reminder time must not vibrate');
+        assert.notEqual(early.modal.style.display, 'flex');
+
+        // answered today
+        const answered = createOtPromptVibrationContext({ nowMs: dueMs });
+        answered.api.saveOtPromptLog({ '2026-12-17': { answered: true, didOt: false, timestamp: dueMs } });
+        assert.equal(answered.api.shouldShowDailyOtPrompt(), false);
+        answered.api.checkDailyOtPrompt();
+        assert.deepEqual(answered.vibrateCalls, [], 'already answered day must not vibrate');
+
+        // actively snoozed
+        const snoozed = createOtPromptVibrationContext({ nowMs: dueMs });
+        snoozed.api.state.otPromptSnoozeUntil = dueMs + 60 * 60 * 1000;
+        assert.equal(snoozed.api.shouldShowDailyOtPrompt(), false);
+        snoozed.api.checkDailyOtPrompt();
+        assert.deepEqual(snoozed.vibrateCalls, [], 'active snooze must not vibrate');
+
+        // PIN locked (regular check and explicit open must not vibrate while locked)
+        const locked = createOtPromptVibrationContext({ nowMs: dueMs });
+        locked.api.state.isLocked = true;
+        assert.equal(locked.api.shouldShowDailyOtPrompt(), false);
+        locked.api.checkDailyOtPrompt();
+        locked.api.openOtPromptModal(true);
+        assert.deepEqual(locked.vibrateCalls, [], 'PIN locked state must not vibrate');
+    }
+
+    // 6) Defensive: navigator missing, no vibrate function, or vibrate throwing must never crash.
+    {
+        const noNavigator = createOtPromptVibrationContext({ nowMs: dueMs, includeNavigator: false });
+        assert.doesNotThrow(() => noNavigator.api.checkDailyOtPrompt());
+        assert.equal(noNavigator.modal.style.display, 'flex');
+        assert.doesNotThrow(() => noNavigator.api.closeOtPromptModal());
+
+        const noVibrate = createOtPromptVibrationContext({ nowMs: dueMs, hasVibrate: false });
+        assert.doesNotThrow(() => noVibrate.api.checkDailyOtPrompt());
+        assert.equal(noVibrate.modal.style.display, 'flex');
+        assert.doesNotThrow(() => noVibrate.api.handleDailyOtPromptAnswer(false));
+
+        const throws = createOtPromptVibrationContext({ nowMs: dueMs, vibrateThrows: true });
+        assert.doesNotThrow(() => throws.api.checkDailyOtPrompt());
+        assert.equal(throws.modal.style.display, 'flex');
+        assert.doesNotThrow(() => throws.api.closeOtPromptModal());
+        assert.deepEqual(throws.vibrateCalls, [VIBRATION_PATTERN, 0], 'throwing vibrate should still be attempted defensively and swallowed');
+    }
+
+    console.log('✓ OT prompt vibration: due open [200,100,200] once, no repeat while open, vibrate(0) on close/answer/snooze, snooze expiry re-vibrates, negative states and unsupported/throwing navigator verified');
+}
+
 console.log('\nAll New Features test assertions PASSED successfully!');
