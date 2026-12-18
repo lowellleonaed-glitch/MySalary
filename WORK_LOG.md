@@ -2,6 +2,21 @@
 
 ---
 
+## 📅 2026-12-18 (iteration: bugfix OT prompt answer "ไม่ทำ" did not record the day)
+
+* **บริบท:** ผู้ใช้กด "ไม่ทำโอที" จากแจ้งเตือนโอทีแล้วระบบไม่บันทึกอะไรเลย (Probe reproduce ยืนยัน: `calData[todayKey]` เป็น empty object ค้าง, ไม่อัปเดต `daysWorked`/`monthlyData[targetMonth].inputs`/ปฏิทิน) และพบปัญหาต่อเนื่อง: `didOt=true` บวก `daysWorked` เบิ้ลถ้าวันนี้ `worked=true` อยู่แล้ว, เปลี่ยนคำตอบแล้ว `otDays`/`weekendDays` ค้างไม่ถูกเคลียร์, cross-month บันทึกผิดเดือน, `calendarModal` เปิดค้างไม่ re-render, วันหยุดกด "ไม่ทำ" สร้าง empty record ค้างใน localStorage
+* **สิ่งที่ทำ:**
+  - `app.js`: แก้ `handleDailyOtPromptAnswer` ให้บันทึกวันที่ตอบในปฏิทินรอบ 16-15 ของ `targetMonth` แล้วอัปเดตตัวเลขเดือนด้วย **delta ของ todayKey (ก่อนแก้ vs หลังแก้)** ผ่าน `applyOtPromptInputDeltas` (clamp `0..MAX`, ห้ามทับ `daysWorked` ด้วยผลรวมปฏิทินทั้งหมด, ห้ามเรียก `syncCalendarToSliders`): วัน จ.-ศ. กด "ไม่ทำ" ได้ `worked=true, halfDay=false, ot=false` คง `shift`/`weekend` เดิม + toast "บันทึกทำงานปกติวันนี้เรียบร้อย (ไม่มีโอที)"; วัน ส.-อา. กด "ไม่ทำ" เคลียร์ `ot`/`weekend` แล้วลบ record ถ้าเหลือ flag false ทั้งหมด (ถ้ายังไม่มีข้อมูลปล่อยว่าง ไม่สร้าง empty record), ปรับ `weekendDays` ด้วย delta โดยไม่แตะ `otDays` ของวัน จ.-ศ.; `ทำโอที` บนวันที่ `worked=true` อยู่แล้วเพิ่มเฉพาะ `otDays`; cross-month อัปเดตเฉพาะ `state.monthlyData[targetMonth].inputs` ไม่แตะเดือนที่เปิดดู; `calendarModal` เปิดอยู่ re-render เฉพาะเมื่อ `modalActiveMonth === targetMonth` (อัปเดตปุ่ม day editor ถ้า `activeSelectedDateKey === todayKey`)
+  - `sw.js`: bump `CACHE_NAME` `salaryhub-v64` → `salaryhub-v65` (push handlers ไม่แตะ)
+  - `tests/new-features.test.js`: เพิ่ม focused regression ใหม่ 8 สถานการณ์: จ.-ศ. กด "ไม่ทำ" บันทึก `worked=true` + `daysWorked+1` + persist ข้าม reload, กดซ้ำไม่เบิ้ล, วันนี้ `worked=true` แล้วกด "ทำโอที" เพิ่มเฉพาะ `otDays`, จ.-ศ. "ทำโอที"→รีเซ็ต→"ไม่ทำ" เคลียร์ `ot` ลด `otDays` คง `worked=true`, ส.-อา. กด "ไม่ทำ" ไม่เก็บ empty record, ส.-อา. "ทำโอที"→รีเซ็ต→"ไม่ทำ" เคลียร์ `ot`+`weekend` ลบ record ลด `weekendDays` ไม่หัก `otDays`, cross-month อัปเดตเฉพาะ `monthlyData[targetMonth]`, modal เปิดดูเดือนเป้าหมาย re-render / ดูเดือนอื่นหรือปิดไม่แตะ
+  - `tests/web-push.test.js`: cache assertion เป็น v65 + ตรวจ v64/v63/v62/v61/v60 ไม่เหลือ (รวม log message เดิมที่ค้างคำว่า v64)
+  - Docs: `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` อัปเดต bugfix/cache v65/สถานะ production `a442f63` + งานนี้ยังใน working tree รอ owner
+* **ไฟล์ที่แก้ไข:** `app.js`, `sw.js`, `tests/new-features.test.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` (`www/` rebuild sync)
+* **สถานะ:** แก้ใน working tree บน HEAD `a442f63` แล้ว ยังไม่ commit/push/deploy
+* **เก็บเพิ่มจาก Audit (Low 4 จุด, 2026-12-18):** cross-month ถ้า `state.monthlyData[targetMonth].inputs` ไม่มี fallback ด้วย `cloneInputs()` ก่อนบวก/ลบ delta (ไม่ข้าม), clamp `daysWorked` ไม่เกิน 31 ตาม max สไลเดอร์ใน `index.html`, เพิ่ม regression assertions: `halfDay+shift` → `worked` (ลด `halfDays` คง `shift`), manual slider `daysWorked=10` → 11 (delta ไม่ทับ), วันอาทิตย์ + `shift` กด "ไม่ทำ" เคลียร์เฉพาะ `ot`/`weekend` คง `shift` ไม่ลบ record, clamp `daysWorked ≤31`/`otDays ≤MAX_OT_DAYS`/`weekendDays ≤MAX_WEEKEND_DAYS` + lower bound 0, cross-month ที่ `inputs` หาย ใช้ fallback ได้; แก้วันที่รอบนี้ใน `PROGRESS.md` เป็น 2026-12-18
+
+---
+
 ## 📅 2026-12-17 (iteration: OT reminder vibration alert — in-app prompt + push notification)
 * **คำสั่ง:** เจ้าของขอ "เพิ่มระบบสั่นแจ้งเตือนเมื่อถึงเวลาเตือนโอทีด้วยได้มั้ย" — ทำใน working tree บน HEAD `5ee42e2` (production deployed 5ee42e2, cache salaryhub-v63) ห้าม commit/push/deploy; narrow scope ไม่เพิ่ม UI/toggle/สิทธิ์/storage key ใหม่, ไม่แตะสูตรเงินเดือน/สี/PIN/API push/lib/push.js/ข้อมูลเดิม
 * **สิ่งที่ทำ:**

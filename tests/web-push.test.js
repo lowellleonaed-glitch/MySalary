@@ -2040,11 +2040,12 @@ async function runMain() {
     }
 
     // ------------------------------------------------------------------
-    // 14. Service Worker VM tests (v64, push, click, /api bypass, pushsubscriptionchange)
+    // 14. Service Worker VM tests (v65, push, click, /api bypass, pushsubscriptionchange)
     // ------------------------------------------------------------------
     {
         const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v64';/, 'sw.js cache must be bumped to salaryhub-v64');
+        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v65';/, 'sw.js cache must be bumped to salaryhub-v65');
+        assert.equal(swCode.includes('salaryhub-v64'), false, 'old v64 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v63'), false, 'old v63 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v62'), false, 'old v62 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v61'), false, 'old v61 cache version must not remain');
@@ -2261,7 +2262,7 @@ async function runMain() {
         });
         await changeWait4;
         assert.equal(sw7.calls.fetch.length, 0);
-        console.log('OK sw.js v64 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
+        console.log('OK sw.js v65 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
     }
 
     // ------------------------------------------------------------------

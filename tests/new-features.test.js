@@ -767,4 +767,365 @@ globalThis.__otVibe = {
     console.log('✓ OT prompt vibration: due open [200,100,200] once, no repeat while open, vibrate(0) on close/answer/snooze, snooze expiry re-vibrates, negative states and unsupported/throwing navigator verified');
 }
 
+// ==========================================================================
+// Focused regression: OT prompt answer must record calendar day + update month inputs via delta
+// (bugfix: pressing "ไม่ทำโอที" previously saved nothing; weekday/weekend/cross-month/modal rules)
+// ==========================================================================
+{
+    const fixSource = fs.readFileSync(path.join(ROOT, 'app.js'), 'utf8') + `
+globalThis.__otFix = {
+    state,
+    handleDailyOtPromptAnswer,
+    getCalendarDataForMonth,
+    getPayPeriodMonthForDate,
+    getOtPromptLog,
+    saveOtPromptLog,
+    loadDataFromLocalStorage,
+    getModalActiveMonth: () => modalActiveMonth,
+    setModalActiveMonth: (m) => { modalActiveMonth = m; },
+    getActiveSelectedDateKey: () => activeSelectedDateKey,
+    setActiveSelectedDateKey: (k) => { activeSelectedDateKey = k; }
+};
+`;
+
+    function createOtAnswerContext({ nowMs, initialStorage = {}, modalOpen = false }) {
+        const clock = { nowMs };
+        const RealDate = Date;
+        class FakeDate extends RealDate {
+            constructor(...args) {
+                if (args.length === 0) super(clock.nowMs);
+                else super(...args);
+            }
+            static now() { return clock.nowMs; }
+        }
+        const storage = {};
+        for (const [key, value] of Object.entries(initialStorage)) storage[key] = String(value);
+        const modalClassSet = new Set(modalOpen ? ['active'] : []);
+        const persistent = {};
+        const persistentElement = (id, base = {}) => {
+            if (!persistent[id]) {
+                persistent[id] = Object.assign({
+                    textContent: '',
+                    innerHTML: '',
+                    value: '0',
+                    disabled: false,
+                    style: {},
+                    className: '',
+                    classList: {
+                        add: () => {},
+                        remove: () => {},
+                        toggle: (cls, force) => { persistent[id].__toggleCalls.push([cls, force]); },
+                        contains: () => false
+                    },
+                    __toggleCalls: [],
+                    setAttribute: () => {},
+                    addEventListener: () => {},
+                    ...base
+                }, {});
+            }
+            return persistent[id];
+        };
+        // calendarModal is the only element whose active state we control
+        persistentElement('calendarModal', {});
+        persistent['calendarModal'].classList = {
+            add: (...c) => c.forEach(x => modalClassSet.add(x)),
+            remove: (...c) => c.forEach(x => modalClassSet.delete(x)),
+            toggle: (cls, force) => { if (force === undefined ? !modalClassSet.has(cls) : force) modalClassSet.add(cls); else modalClassSet.delete(cls); },
+            contains: (cls) => modalClassSet.has(cls)
+        };
+        const trackedIds = ['calendarModal', 'calendarDaysGrid', 'calDayEditor', 'toggleDayWork', 'toggleDayHalfDay', 'toggleDayOt', 'toggleDayShift', 'toggleDayWeekend'];
+        const fallbackElement = () => ({
+            textContent: '',
+            innerHTML: '',
+            value: '0',
+            disabled: false,
+            style: {},
+            className: '',
+            classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
+            setAttribute: () => {},
+            addEventListener: () => {}
+        });
+        const ctx = {
+            console: { log: () => {}, warn: () => {}, error: () => {} },
+            document: {
+                addEventListener: () => {},
+                getElementById: (id) => trackedIds.includes(id) ? persistentElement(id) : fallbackElement(),
+                querySelectorAll: () => [],
+                querySelector: () => null,
+                documentElement: { getAttribute: () => 'dark' },
+                hidden: false
+            },
+            window: { addEventListener: () => {} },
+            localStorage: {
+                getItem: (key) => Object.prototype.hasOwnProperty.call(storage, key) ? storage[key] : null,
+                setItem: (key, value) => { storage[key] = String(value); },
+                removeItem: (key) => { delete storage[key]; }
+            },
+            setTimeout: () => 0,
+            clearTimeout: () => {},
+            confirm: () => true,
+            performance: { now: () => clock.nowMs },
+            requestAnimationFrame: () => {},
+            navigator: { vibrate: () => true },
+            Date: FakeDate,
+            Math,
+            JSON,
+            Intl
+        };
+        vm.createContext(ctx);
+        vm.runInContext(fixSource, ctx);
+        const api = ctx.__otFix;
+        api.state.otPromptConfig = { enabled: true, time: '17:00', lastPromptDate: null };
+        return { api, storage, persistent, grid: persistentElement('calendarDaysGrid') };
+    }
+
+    const THU_MS = new Date(2026, 11, 17, 17, 5, 0).getTime();   // Thursday 17 Dec 2026 (weekday)
+    const SAT_MS = new Date(2026, 11, 19, 17, 5, 0).getTime();   // Saturday 19 Dec 2026 (weekend)
+    const THU_KEY = '2026-12-17';
+    const SAT_KEY = '2026-12-19';
+    const TARGET_MONTH = 'มกราคม 2570'; // pay-period month for both dates (16 Dec - 15 Jan cycle)
+
+    const resetTodayLog = (api, key) => {
+        const log = api.getOtPromptLog();
+        delete log[key];
+        api.saveOtPromptLog(log);
+    };
+
+    // 1) Weekday "ไม่ทำ": calendar records worked=true/ot=false, daysWorked +1, persisted across reload
+    {
+        const { api, storage } = createOtAnswerContext({ nowMs: THU_MS });
+        api.state.currentMonth = TARGET_MONTH;
+        api.handleDailyOtPromptAnswer(false);
+
+        const calData = api.getCalendarDataForMonth(TARGET_MONTH);
+        // note: VM-realm objects fail assert.deepStrictEqual against host literals, so compare per property
+        assert.equal(calData[THU_KEY].worked, true, 'weekday no-OT answer must record worked day');
+        assert.equal(calData[THU_KEY].halfDay, false);
+        assert.equal(calData[THU_KEY].ot, false, 'weekday no-OT answer must not mark ot');
+        assert.equal(calData[THU_KEY].shift, false);
+        assert.equal(calData[THU_KEY].weekend, false);
+        assert.equal(api.state.inputs.daysWorked, 1, 'daysWorked must increment by 1');
+        assert.equal(api.state.inputs.otDays, 0, 'otDays must stay 0');
+        assert.equal(api.state.inputs.weekendDays, 0, 'weekendDays must stay 0');
+
+        const saved = JSON.parse(storage['salary_hub_monthly_data']);
+        assert.equal(saved[TARGET_MONTH].calendar[THU_KEY].worked, true, 'worked day must be persisted to localStorage');
+
+        const reload = createOtAnswerContext({ nowMs: THU_MS, initialStorage: storage });
+        reload.api.loadDataFromLocalStorage();
+        assert.equal(reload.api.state.monthlyData[TARGET_MONTH].calendar[THU_KEY].worked, true, 'worked day must survive reload');
+        assert.equal(reload.api.state.monthlyData[TARGET_MONTH].inputs.daysWorked, 1, 'daysWorked must survive reload');
+    }
+
+    // 2) Weekday answered "ไม่ทำ" already: pressing again must not double daysWorked; after reset, "ทำโอที" adds only otDays
+    {
+        const { api } = createOtAnswerContext({ nowMs: THU_MS });
+        api.state.currentMonth = TARGET_MONTH;
+        api.handleDailyOtPromptAnswer(false);
+        api.handleDailyOtPromptAnswer(false);
+        assert.equal(api.state.inputs.daysWorked, 1, 'repeated no-OT answer must not double daysWorked');
+        assert.equal(api.state.inputs.otDays, 0);
+
+        resetTodayLog(api, THU_KEY);
+        api.handleDailyOtPromptAnswer(true);
+        assert.equal(api.state.inputs.otDays, 1, 'OT answer after reset must add otDays');
+        assert.equal(api.state.inputs.daysWorked, 1, 'OT answer on already-worked day must not double daysWorked');
+        assert.equal(api.getCalendarDataForMonth(TARGET_MONTH)[THU_KEY].ot, true);
+    }
+
+    // 3) Weekday "ทำโอที" then reset then "ไม่ทำ": ot cleared, otDays decremented, worked stays true
+    {
+        const { api } = createOtAnswerContext({ nowMs: THU_MS });
+        api.state.currentMonth = TARGET_MONTH;
+        api.handleDailyOtPromptAnswer(true);
+        assert.equal(api.state.inputs.daysWorked, 1);
+        assert.equal(api.state.inputs.otDays, 1);
+
+        resetTodayLog(api, THU_KEY);
+        api.handleDailyOtPromptAnswer(false);
+        const record = api.getCalendarDataForMonth(TARGET_MONTH)[THU_KEY];
+        assert.equal(record.ot, false, 'no-OT answer after reset must clear ot flag');
+        assert.equal(record.worked, true, 'worked must stay true');
+        assert.equal(api.state.inputs.otDays, 0, 'otDays must be decremented');
+        assert.equal(api.state.inputs.daysWorked, 1, 'daysWorked must stay 1');
+    }
+
+    // 4) Weekend "ไม่ทำ" with no prior data: leave empty, no empty record in calendar/localStorage
+    {
+        const { api, storage } = createOtAnswerContext({ nowMs: SAT_MS });
+        api.state.currentMonth = TARGET_MONTH;
+        api.handleDailyOtPromptAnswer(false);
+
+        const calData = api.getCalendarDataForMonth(TARGET_MONTH);
+        assert.equal(Object.prototype.hasOwnProperty.call(calData, SAT_KEY), false, 'weekend no-OT answer must not create an empty record');
+        assert.equal(api.state.inputs.weekendDays, 0);
+        assert.equal(api.state.inputs.daysWorked, 0);
+
+        const saved = JSON.parse(storage['salary_hub_monthly_data']);
+        assert.equal(Object.prototype.hasOwnProperty.call(saved[TARGET_MONTH].calendar, SAT_KEY), false, 'no empty record persisted');
+    }
+
+    // 5) Weekend "ทำโอที" then reset then "ไม่ทำ": clear ot+weekend, delete empty record, weekendDays back, otDays untouched
+    {
+        const { api } = createOtAnswerContext({ nowMs: SAT_MS });
+        api.state.currentMonth = TARGET_MONTH;
+        api.state.inputs.otDays = 2; // OT days earned on weekdays must not be touched by weekend answers
+        api.handleDailyOtPromptAnswer(true);
+        assert.equal(api.state.inputs.weekendDays, 1, 'weekend OT answer must add weekendDays');
+        assert.equal(api.state.inputs.otDays, 2, 'weekend OT answer must not add otDays');
+
+        resetTodayLog(api, SAT_KEY);
+        api.handleDailyOtPromptAnswer(false);
+        const calData = api.getCalendarDataForMonth(TARGET_MONTH);
+        assert.equal(Object.prototype.hasOwnProperty.call(calData, SAT_KEY), false, 'cleared weekend record must be deleted');
+        assert.equal(api.state.inputs.weekendDays, 0, 'weekendDays must be decremented');
+        assert.equal(api.state.inputs.otDays, 2, 'otDays must not be decremented by weekend clearing');
+    }
+
+    // 6) Cross-month: viewing another month must only update monthlyData[targetMonth], not current inputs/month
+    {
+        const { api } = createOtAnswerContext({ nowMs: THU_MS });
+        api.state.currentMonth = 'ธันวาคม 2569';
+        api.state.inputs.daysWorked = 0;
+        api.handleDailyOtPromptAnswer(false);
+
+        assert.equal(api.state.currentMonth, 'ธันวาคม 2569', 'current month must not change');
+        assert.equal(api.state.inputs.daysWorked, 0, 'current month inputs must not change');
+        assert.equal(api.state.monthlyData[TARGET_MONTH].inputs.daysWorked, 1, 'target month inputs must update');
+        assert.equal(api.state.monthlyData[TARGET_MONTH].calendar[THU_KEY].worked, true, 'target month calendar must update');
+    }
+
+    // 7) Calendar modal open on target month: refresh grid; open on another month or closed: no refresh, no month switch
+    {
+        const open = createOtAnswerContext({ nowMs: THU_MS, modalOpen: true });
+        open.api.state.currentMonth = TARGET_MONTH;
+        open.api.setModalActiveMonth(TARGET_MONTH);
+        open.grid.innerHTML = 'STALE';
+        open.api.handleDailyOtPromptAnswer(false);
+        assert.ok(open.grid.innerHTML.includes('b-work'), 'open calendar on target month must re-render with worked badge');
+        assert.ok(open.grid.innerHTML.includes(THU_KEY), 're-rendered grid must contain today cell');
+        assert.equal(open.api.getModalActiveMonth(), TARGET_MONTH, 'viewed month must not switch');
+
+        const other = createOtAnswerContext({ nowMs: THU_MS, modalOpen: true });
+        other.api.state.currentMonth = 'ธันวาคม 2569';
+        other.api.setModalActiveMonth('ธันวาคม 2569');
+        other.grid.innerHTML = 'STALE';
+        other.api.handleDailyOtPromptAnswer(false);
+        assert.equal(other.grid.innerHTML, 'STALE', 'calendar viewing another month must not be re-rendered');
+        assert.equal(other.api.getModalActiveMonth(), 'ธันวาคม 2569', 'viewed month must stay untouched');
+
+        const closed = createOtAnswerContext({ nowMs: THU_MS, modalOpen: false });
+        closed.api.state.currentMonth = TARGET_MONTH;
+        closed.grid.innerHTML = 'STALE';
+        closed.api.handleDailyOtPromptAnswer(false);
+        assert.equal(closed.grid.innerHTML, 'STALE', 'closed calendar modal must not be re-rendered');
+    }
+
+    // 8) Day editor open on today: after answer the editor toggle buttons reflect the new record
+    {
+        const { api, persistent } = createOtAnswerContext({ nowMs: THU_MS, modalOpen: true });
+        api.state.currentMonth = TARGET_MONTH;
+        api.setModalActiveMonth(TARGET_MONTH);
+        api.setActiveSelectedDateKey(THU_KEY);
+        api.handleDailyOtPromptAnswer(false);
+        const workToggles = persistent['toggleDayWork'].__toggleCalls;
+        const otToggles = persistent['toggleDayOt'].__toggleCalls;
+        assert.ok(workToggles.some(c => c[0] === 'active' && c[1] === true), 'work toggle must become active for worked day');
+        assert.ok(otToggles.some(c => c[0] === 'active' && c[1] === false), 'ot toggle must be inactive for no-OT day');
+    }
+
+    // 9) Weekday record had halfDay+shift: answering "ไม่ทำ" turns it into a worked day, clears halfDay, keeps shift
+    {
+        const { api } = createOtAnswerContext({ nowMs: THU_MS });
+        api.state.currentMonth = TARGET_MONTH;
+        const calData = api.getCalendarDataForMonth(TARGET_MONTH);
+        calData[THU_KEY] = { worked: false, halfDay: true, ot: false, shift: true, weekend: false };
+        api.state.inputs.halfDays = 1;
+        api.handleDailyOtPromptAnswer(false);
+        const rec = calData[THU_KEY];
+        assert.equal(rec.worked, true, 'half-day record must become worked after no-OT answer');
+        assert.equal(rec.halfDay, false, 'halfDay must be cleared');
+        assert.equal(rec.shift, true, 'shift flag must be kept');
+        assert.equal(rec.ot, false);
+        assert.equal(api.state.inputs.daysWorked, 1, 'daysWorked must gain the newly worked day');
+        assert.equal(api.state.inputs.halfDays, 0, 'halfDays must be decremented by delta');
+    }
+
+    // 10) Manual slider daysWorked > 0 stays untouched (delta only, never overwritten by calendar totals)
+    {
+        const { api } = createOtAnswerContext({ nowMs: THU_MS });
+        api.state.currentMonth = TARGET_MONTH;
+        api.state.inputs.daysWorked = 10;
+        api.handleDailyOtPromptAnswer(false);
+        assert.equal(api.state.inputs.daysWorked, 11, 'manual slider daysWorked must be adjusted by delta (+1), never overwritten');
+    }
+
+    // 11) Sunday record with shift: "ไม่ทำ" clears only ot/weekend, keeps shift, so the record is not deleted
+    {
+        const SUN_MS2 = new Date(2026, 11, 20, 17, 5, 0).getTime(); // Sunday 20 Dec 2026
+        const SUN_KEY = '2026-12-20';
+        const { api } = createOtAnswerContext({ nowMs: SUN_MS2 });
+        api.state.currentMonth = TARGET_MONTH;
+        const calData = api.getCalendarDataForMonth(TARGET_MONTH);
+        calData[SUN_KEY] = { worked: false, halfDay: false, ot: true, shift: true, weekend: true };
+        api.state.inputs.weekendDays = 1;
+        api.handleDailyOtPromptAnswer(false);
+        const rec = calData[SUN_KEY];
+        assert.equal(rec.ot, false, 'Sunday no-OT answer must clear ot');
+        assert.equal(rec.weekend, false, 'Sunday no-OT answer must clear weekend');
+        assert.equal(rec.shift, true, 'shift flag must be kept');
+        assert.equal(Object.prototype.hasOwnProperty.call(calData, SUN_KEY), true, 'record with shift=true must not be deleted');
+        assert.equal(api.state.inputs.weekendDays, 0, 'weekendDays must be decremented');
+    }
+
+    // 12) Count clamps: daysWorked <=31 (app slider max), otDays <= MAX_OT_DAYS, weekendDays <= MAX_WEEKEND_DAYS, lower bound 0
+    {
+        const { api } = createOtAnswerContext({ nowMs: THU_MS });
+        api.state.currentMonth = TARGET_MONTH;
+        api.state.inputs.daysWorked = 31;
+        api.handleDailyOtPromptAnswer(false);
+        assert.equal(api.state.inputs.daysWorked, 31, 'daysWorked must clamp to the 31-day slider max');
+
+        const ot = createOtAnswerContext({ nowMs: THU_MS });
+        ot.api.state.currentMonth = TARGET_MONTH;
+        ot.api.state.inputs.otDays = 22; // MAX_OT_DAYS
+        ot.api.state.inputs.daysWorked = 0;
+        ot.api.handleDailyOtPromptAnswer(true);
+        assert.equal(ot.api.state.inputs.otDays, 22, 'otDays must clamp to MAX_OT_DAYS');
+        assert.equal(ot.api.state.inputs.daysWorked, 1);
+
+        const we = createOtAnswerContext({ nowMs: SAT_MS });
+        we.api.state.currentMonth = TARGET_MONTH;
+        we.api.state.inputs.weekendDays = 8; // MAX_WEEKEND_DAYS
+        we.api.handleDailyOtPromptAnswer(true);
+        assert.equal(we.api.state.inputs.weekendDays, 8, 'weekendDays must clamp to MAX_WEEKEND_DAYS');
+
+        const lower = createOtAnswerContext({ nowMs: THU_MS });
+        lower.api.state.currentMonth = TARGET_MONTH;
+        const lowerCal = lower.api.getCalendarDataForMonth(TARGET_MONTH);
+        lowerCal[THU_KEY] = { worked: true, halfDay: true, ot: true, shift: false, weekend: false };
+        lower.api.state.inputs.daysWorked = 0;
+        lower.api.state.inputs.halfDays = 0;
+        lower.api.state.inputs.otDays = 0;
+        lower.api.handleDailyOtPromptAnswer(false);
+        assert.equal(lower.api.state.inputs.daysWorked, 0, 'daysWorked must clamp to lower bound 0');
+        assert.equal(lower.api.state.inputs.halfDays, 0, 'halfDays must clamp to lower bound 0');
+        assert.equal(lower.api.state.inputs.otDays, 0, 'otDays must clamp to lower bound 0');
+    }
+
+    // 13) Cross-month with missing stored inputs (old/corrupt localStorage): cloneInputs fallback applies the delta
+    {
+        const { api } = createOtAnswerContext({ nowMs: THU_MS });
+        api.state.currentMonth = 'ธันวาคม 2569';
+        api.state.monthlyData[TARGET_MONTH] = { inputs: undefined, calendar: {}, expenses: {} };
+        api.handleDailyOtPromptAnswer(false);
+        const tInputs = api.state.monthlyData[TARGET_MONTH].inputs;
+        assert.ok(tInputs, 'missing inputs must be created via cloneInputs fallback');
+        assert.equal(tInputs.daysWorked, 1, 'delta must be applied to the recreated inputs');
+        assert.equal(api.state.inputs.daysWorked, 0, 'current month inputs must stay untouched');
+    }
+
+    console.log('✓ OT prompt answer recording: weekday no-OT saves worked day (persist across reload), no double counting, OT->reset->no-OT clears ot only, halfDay+shift->worked, manual slider preserved, weekend no-OT leaves no empty record (Sunday+shift keeps shift), weekend OT clear keeps otDays, clamps 0..31/MAX_OT_DAYS/MAX_WEEKEND_DAYS, cross-month (incl. missing inputs fallback) updates target month only, calendar modal refresh scoped verified');
+}
+
 console.log('\nAll New Features test assertions PASSED successfully!');

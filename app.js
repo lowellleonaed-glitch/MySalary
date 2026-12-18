@@ -3657,7 +3657,6 @@ function handleDailyOtPromptAnswer(didOt) {
     const isWeekend = (now.getDay() === 0 || now.getDay() === 6);
 
     const log = getOtPromptLog();
-    const prevAnswer = log[todayKey];
     log[todayKey] = {
         answered: true,
         didOt: !!didOt,
@@ -3667,12 +3666,15 @@ function handleDailyOtPromptAnswer(didOt) {
 
     const targetMonth = getPayPeriodMonthForDate(now);
     const calData = getCalendarDataForMonth(targetMonth);
-
-    if (!calData[todayKey]) {
-        calData[todayKey] = { worked: false, halfDay: false, ot: false, shift: false, weekend: false };
-    }
+    const beforeRecord = calData[todayKey] || null;
+    const before = beforeRecord
+        ? { worked: !!beforeRecord.worked, halfDay: !!beforeRecord.halfDay, ot: !!beforeRecord.ot, weekend: !!beforeRecord.weekend }
+        : { worked: false, halfDay: false, ot: false, weekend: false };
 
     if (didOt) {
+        if (!calData[todayKey]) {
+            calData[todayKey] = { worked: false, halfDay: false, ot: false, shift: false, weekend: false };
+        }
         calData[todayKey].ot = true;
         if (isWeekend) {
             calData[todayKey].weekend = true;
@@ -3681,31 +3683,96 @@ function handleDailyOtPromptAnswer(didOt) {
             calData[todayKey].halfDay = false;
         }
 
-        // If today wasn't previously marked as OT in this prompt session, increment dashboard inputs if current month matches
-        if (!prevAnswer || !prevAnswer.didOt) {
-            if (state.currentMonth === targetMonth) {
-                if (isWeekend) {
-                    state.inputs.weekendDays = Math.min(MAX_WEEKEND_DAYS, (Number(state.inputs.weekendDays) || 0) + 1);
-                } else {
-                    state.inputs.otDays = Math.min(MAX_OT_DAYS, (Number(state.inputs.otDays) || 0) + 1);
-                    state.inputs.daysWorked = Math.max(state.inputs.daysWorked, (Number(state.inputs.daysWorked) || 0) + 1);
-                }
-                syncSlidersToState();
-                calculateAll();
-                updateChart();
-                renderSalaryTable();
-            }
-        }
-
         const hrs = state.config.otHoursPerDay || 2.5;
         showToast(`บันทึกทำโอทีวันนี้เรียบร้อย (+${hrs} ชม.)`, 'success');
+    } else if (isWeekend) {
+        // วันหยุด (ส.-อา.) กด "ไม่ทำ": ถ้ายังไม่มีข้อมูลวันนี้ปล่อยว่าง (ไม่สร้าง empty record ค้างใน localStorage)
+        // ถ้ามีข้อมูลเดิม เคลียร์ ot/weekend และลบ record ถ้าเหลือแต่ flag false ทั้งหมด
+        if (calData[todayKey]) {
+            calData[todayKey].ot = false;
+            calData[todayKey].weekend = false;
+            const rec = calData[todayKey];
+            if (!rec.worked && !rec.halfDay && !rec.ot && !rec.shift && !rec.weekend) {
+                delete calData[todayKey];
+            }
+        }
+        showToast('บันทึกเรียบร้อย: วันนี้วันหยุด ไม่มีโอที', 'info');
     } else {
-        showToast('บันทึกเรียบร้อย: วันนี้ไม่มีโอที', 'info');
+        // วันทำงานปกติ (จ.-ศ.) กด "ไม่ทำ": บันทึกว่าทำงานปกติ (worked=true, ไม่มีโอที) คง shift/weekend เดิมไว้
+        if (!calData[todayKey]) {
+            calData[todayKey] = { worked: false, halfDay: false, ot: false, shift: false, weekend: false };
+        }
+        calData[todayKey].worked = true;
+        calData[todayKey].halfDay = false;
+        calData[todayKey].ot = false;
+        showToast('บันทึกทำงานปกติวันนี้เรียบร้อย (ไม่มีโอที)', 'info');
+    }
+
+    const afterRecord = calData[todayKey] || null;
+    const after = afterRecord
+        ? { worked: !!afterRecord.worked, halfDay: !!afterRecord.halfDay, ot: !!afterRecord.ot, weekend: !!afterRecord.weekend }
+        : { worked: false, halfDay: false, ot: false, weekend: false };
+
+    // อัปเดตตัวเลขเดือนเป้าหมายด้วย delta ของ todayKey (ก่อนแก้ vs หลังแก้) แทนการบวกเบิ้ล:
+    // วันปกติเกี่ยวกับ worked/halfDay/ot ส่วนวันหยุดเกี่ยวกับ weekend เท่านั้น (โค้ดเดิมไม่เคยนับ otDays ในวันหยุด)
+    const deltas = isWeekend
+        ? { weekendDays: (after.weekend ? 1 : 0) - (before.weekend ? 1 : 0) }
+        : {
+            daysWorked: (after.worked ? 1 : 0) - (before.worked ? 1 : 0),
+            halfDays: (after.halfDay ? 1 : 0) - (before.halfDay ? 1 : 0),
+            otDays: (after.ot ? 1 : 0) - (before.ot ? 1 : 0)
+        };
+
+    const hasDelta = Object.values(deltas).some(v => v !== 0);
+    if (hasDelta) {
+        if (state.currentMonth === targetMonth) {
+            applyOtPromptInputDeltas(state.inputs, deltas);
+            syncSlidersToState();
+            calculateAll();
+            updateChart();
+        } else if (state.monthlyData[targetMonth]) {
+            // เดือนอื่น: อัปเดตเฉพาะ inputs ของ targetMonth ที่เก็บใน monthlyData โดยไม่แตะเดือนที่กำลังเปิดดู
+            // ถ้า inputs หาย/ไม่มี (localStorage เก่าหรือเสียหาย) ให้ fallback ด้วย cloneInputs() ก่อนบวก/ลบ delta
+            if (!state.monthlyData[targetMonth].inputs) {
+                state.monthlyData[targetMonth].inputs = cloneInputs();
+            }
+            applyOtPromptInputDeltas(state.monthlyData[targetMonth].inputs, deltas);
+        }
     }
 
     saveDataToLocalStorage();
+
+    // รีเฟรชปฏิทิน/สรุปวันเฉพาะเมื่อ modal เปิดอยู่และกำลังดูเดือนเป้าหมาย (ห้ามสลับเดือนที่ผู้ใช้กำลังดูอยู่)
+    const calModal = document.getElementById('calendarModal');
+    const calModalOpen = !!(calModal && calModal.classList && typeof calModal.classList.contains === 'function' && calModal.classList.contains('active'));
+    if (calModalOpen && modalActiveMonth === targetMonth) {
+        if (activeSelectedDateKey === todayKey) {
+            selectCalendarDateKey(todayKey);
+        } else {
+            renderCalendarModal(targetMonth);
+        }
+        initLucideIcons();
+    }
+
     syncOtPromptSettingsUI();
     closeOtPromptModal();
+}
+
+function applyOtPromptInputDeltas(inputs, deltas) {
+    if (!inputs) return;
+    if (deltas.daysWorked) {
+        // clamp ตามสไลเดอร์หน้าแอป (index.html) ซึ่งมีสูงสุด 31 วัน
+        inputs.daysWorked = Math.min(31, Math.max(0, (Number(inputs.daysWorked) || 0) + deltas.daysWorked));
+    }
+    if (deltas.halfDays) {
+        inputs.halfDays = Math.max(0, (Number(inputs.halfDays) || 0) + deltas.halfDays);
+    }
+    if (deltas.otDays) {
+        inputs.otDays = Math.min(MAX_OT_DAYS, Math.max(0, (Number(inputs.otDays) || 0) + deltas.otDays));
+    }
+    if (deltas.weekendDays) {
+        inputs.weekendDays = Math.min(MAX_WEEKEND_DAYS, Math.max(0, (Number(inputs.weekendDays) || 0) + deltas.weekendDays));
+    }
 }
 
 function syncOtPromptSettingsUI() {
