@@ -2040,11 +2040,12 @@ async function runMain() {
     }
 
     // ------------------------------------------------------------------
-    // 14. Service Worker VM tests (v65, push, click, /api bypass, pushsubscriptionchange)
+    // 14. Service Worker VM tests (v66, push, click, /api bypass, pushsubscriptionchange)
     // ------------------------------------------------------------------
     {
         const swCode = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v65';/, 'sw.js cache must be bumped to salaryhub-v65');
+        assert.match(swCode, /const CACHE_NAME = 'salaryhub-v66';/, 'sw.js cache must be bumped to salaryhub-v66');
+        assert.equal(swCode.includes('salaryhub-v65'), false, 'old v65 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v64'), false, 'old v64 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v63'), false, 'old v63 cache version must not remain');
         assert.equal(swCode.includes('salaryhub-v62'), false, 'old v62 cache version must not remain');
@@ -2262,7 +2263,7 @@ async function runMain() {
         });
         await changeWait4;
         assert.equal(sw7.calls.fetch.length, 0);
-        console.log('OK sw.js v65 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
+        console.log('OK sw.js v66 push/notificationclick/fetch /api bypass/pushsubscriptionchange behavior verified in VM');
     }
 
     // ------------------------------------------------------------------
@@ -2402,7 +2403,9 @@ async function runMain() {
         }
         const markerIndex = css.lastIndexOf('/*', css.lastIndexOf('Light mode: OT prompt modal (bright clean white card)'));
         assert.ok(markerIndex > 0, 'light-mode OT prompt CSS section must exist at end of style.css');
-        const lightCssRaw = css.slice(markerIndex);
+        // Slice only this section: stop at the next top-level section divider so later blocks (e.g. New Expense modal) stay out of scope.
+        const stopIdx = css.indexOf('/* ====', markerIndex + 10);
+        const lightCssRaw = css.slice(markerIndex, stopIdx === -1 ? undefined : stopIdx);
         const lightCss = lightCssRaw.replace(/\/\*[\s\S]*?\*\//g, '');
         assert.equal(/@media|@keyframes/.test(lightCss), false, 'OT prompt light-mode block must contain plain scoped rules only');
         const ruleMap = new Map();
@@ -2481,6 +2484,129 @@ async function runMain() {
         }
         assert.ok(contrast('#0f172a', '#f1f5f9') >= 4.5, 'skip hover text must stay AA readable');
         console.log('OK light-mode OT prompt modal: bright white card/soft border+shadow, light inner badges/buttons, scoped to #otPromptModal, dark rules unchanged, contrast AA >=4.5 + skip border non-text >=3:1 verified');
+    }
+
+    // 15c. Light-mode New Expense modal colors (bright clean white card, scoped to #newExpenseModal, WCAG AA contrast) + expense icon options
+    // ------------------------------------------------------------------
+    {
+        const css = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+        const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+        // Modal markup/classes targeted by the light-mode rules must stay intact.
+        for (const snippet of [
+            '<div class="modal" id="newExpenseModal">',
+            'class="modal-content glass-panel"',
+            '<h2>เพิ่มหมวดหมู่รายจ่ายใหม่</h2>',
+            'class="close-btn" id="closeModalBtn"',
+            '<select id="newExpenseIcon">',
+            'class="btn btn-secondary" id="cancelModalBtn"',
+            'class="btn btn-primary" id="saveNewExpenseBtn"'
+        ]) {
+            assert.ok(html.includes(snippet), `New Expense modal markup must keep: ${snippet}`);
+        }
+        const markerIndex = css.lastIndexOf('/*', css.lastIndexOf('Light mode: New Expense modal (bright clean white card)'));
+        assert.ok(markerIndex > 0, 'light-mode New Expense modal CSS section must exist at end of style.css');
+        // Slice only this section: stop at the next top-level section divider so later blocks stay out of scope.
+        const stopIdx = css.indexOf('/* ====', markerIndex + 10);
+        const lightCssRaw = css.slice(markerIndex, stopIdx === -1 ? undefined : stopIdx);
+        const lightCss = lightCssRaw.replace(/\/\*[\s\S]*?\*\//g, '');
+        assert.equal(/@media|@keyframes/.test(lightCss), false, 'New Expense light-mode block must contain plain scoped rules only');
+        assert.equal(lightCss.includes('!important'), false, 'New Expense light-mode block must not use !important');
+        const ruleMap = new Map();
+        for (const match of lightCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+            const selectors = match[1].split(',').map((s) => s.trim()).filter(Boolean);
+            const body = match[2].trim();
+            for (const selector of selectors) {
+                assert.ok(selector.startsWith('[data-theme="light"] #newExpenseModal'), `New Expense light rule must be scoped to [data-theme="light"] #newExpenseModal: ${selector}`);
+                assert.equal(ruleMap.has(selector), false, `duplicate light rule: ${selector}`);
+                ruleMap.set(selector, body);
+            }
+        }
+        const bodyOf = (suffix) => ruleMap.get(`[data-theme="light"] #newExpenseModal${suffix}`) || '';
+        const has = (suffix, re, label) => assert.match(bodyOf(suffix), re, `light-mode New Expense modal ${label}`);
+        // Overlay + card: bright clean white surface, soft border/shadow, dark readable text.
+        has('', /background:\s*rgba\(15,\s*23,\s*42,\s*0\.52\);/, 'overlay must be slightly lighter than dark backdrop');
+        has(' .modal-content', /background:\s*#ffffff;/, 'card must be clean white');
+        has(' .modal-content', /border:\s*1px solid #e2e8f0;/, 'card border must be soft light');
+        has(' .modal-content', /box-shadow:\s*0 24px 64px rgba\(15,\s*23,\s*42,\s*0\.26\)/, 'card must have soft deeper shadow');
+        has(' .modal-content', /color:\s*#0f172a;/, 'card base text must be dark');
+        has(' .modal-header h2', /color:\s*#0f172a;/, 'header title must be dark');
+        // Close button: light surface, >=3:1 border, 44px touch target.
+        has(' .modal-header .close-btn', /background:\s*#f1f5f9;[\s\S]*border:\s*1px solid #7b8794;[\s\S]*color:\s*#475569;/, 'close button light surface/border/icon');
+        has(' .modal-header .close-btn', /min-width:\s*44px;[\s\S]*min-height:\s*44px;[\s\S]*border-radius:\s*50%;[\s\S]*display:\s*inline-flex;[\s\S]*align-items:\s*center;[\s\S]*justify-content:\s*center;[\s\S]*line-height:\s*1;[\s\S]*padding:\s*0;/, 'close button must be a centered 44px circle');
+        has(' .modal-header .close-btn:hover', /background:\s*#e2e8f0;[\s\S]*border-color:\s*#64748b;[\s\S]*color:\s*#0f172a;/, 'close button hover');
+        has(' .modal-header .close-btn:focus-visible', /outline:\s*2px solid #0f766e;[\s\S]*outline-offset:\s*2px;/, 'close button focus-visible');
+        // Labels, inputs, select, prefix.
+        has(' .form-group-modern label', /color:\s*#1e293b;/, 'labels must be dark readable');
+        has(' .form-group-modern input', /background:\s*#ffffff;[\s\S]*border:\s*1px solid #7b8794;[\s\S]*color:\s*#0f172a;/, 'input white surface/clear border/dark text');
+        has(' .form-group-modern select', /background:\s*#ffffff;[\s\S]*border:\s*1px solid #7b8794;[\s\S]*color:\s*#0f172a;/, 'select white surface/clear border/dark text');
+        has(' .form-group-modern input::placeholder', /color:\s*#64748b;/, 'placeholder must stay AA readable');
+        has(' .form-group-modern input:focus', /border-color:\s*#0f766e;/, 'input focus border');
+        has(' .form-group-modern select:focus', /border-color:\s*#0f766e;/, 'select focus border');
+        has(' .form-group-modern select option', /background:\s*#ffffff;[\s\S]*color:\s*#0f172a;/, 'select options must be readable');
+        has(' .input-with-icon .prefix', /color:\s*#1e293b;/, 'prefix dark icon color, no floating box over the input');
+        // Buttons: cancel clear outline, confirm green AA with white text.
+        has(' .modal-footer .btn-secondary', /background:\s*#f8fafc;[\s\S]*border:\s*1px solid #7b8794;[\s\S]*color:\s*#0f172a;[\s\S]*min-height:\s*44px;/, 'cancel button clear light surface/border/text + 44px');
+        has(' .modal-footer .btn-secondary:hover', /background:\s*#f1f5f9;[\s\S]*border-color:\s*#64748b;/, 'cancel button hover');
+        has(' .modal-footer .btn-secondary:focus-visible', /outline:\s*2px solid #0f766e;/, 'cancel button focus-visible');
+        has(' .modal-footer .btn-primary', /background:\s*linear-gradient\(135deg, #047857, #065f46\);[\s\S]*color:\s*#ffffff;[\s\S]*min-height:\s*44px;/, 'confirm button vivid green with white text + 44px');
+        has(' .modal-footer .btn-primary:hover', /background:\s*linear-gradient\(135deg, #065f46, #064e3b\);/, 'confirm button hover stays dark enough');
+        has(' .modal-footer .btn-primary:focus-visible', /outline:\s*2px solid #0f766e;/, 'confirm button focus-visible');
+        // No leakage: every selector in this block targets only #newExpenseModal.
+        for (const selector of ruleMap.keys()) {
+            assert.ok(selector.includes('#newExpenseModal'), `light rule escaped New Expense modal scope: ${selector}`);
+            assert.equal(/#(?!newExpenseModal\b)[A-Za-z]/.test(selector), false, `light rule must not target another id: ${selector}`);
+        }
+        // Dark-mode/base rules untouched: original dark glass panel + btn rules still present before the light block.
+        const darkCss = css.slice(0, markerIndex);
+        assert.match(darkCss, /\.glass-panel \{[\s\S]{0,400}var\(--panel-bg\)/, 'original .glass-panel base rule must remain unchanged');
+        assert.match(darkCss, /\.modal \{[\s\S]{0,400}rgba\(4,\s*7,\s*15,\s*0\.82\)/, 'original dark modal overlay must remain unchanged');
+        // WCAG AA contrast calculations from real hex values.
+        const luminance = (hex) => {
+            const m = hex.replace('#', '');
+            const rgb = [0, 2, 4].map((i) => parseInt(m.slice(i, i + 2), 16) / 255);
+            const lin = rgb.map((c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+        };
+        const contrast = (a, b) => {
+            const la = luminance(a);
+            const lb = luminance(b);
+            return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+        };
+        const textPairs = [
+            ['#0f172a', '#ffffff', 'title/card text on white card'],
+            ['#1e293b', '#ffffff', 'labels on white card'],
+            ['#475569', '#f1f5f9', 'close icon on light surface'],
+            ['#64748b', '#ffffff', 'placeholder on white input'],
+            ['#0f172a', '#f8fafc', 'cancel text on light button'],
+            ['#0f172a', '#f1f5f9', 'cancel hover text'],
+            ['#ffffff', '#047857', 'confirm text on green gradient start'],
+            ['#ffffff', '#065f46', 'confirm text on green gradient end'],
+            ['#ffffff', '#064e3b', 'confirm hover text on darkest green']
+        ];
+        for (const [fg, bg, label] of textPairs) {
+            assert.ok(contrast(fg, bg) >= 4.5, `${label} contrast ${contrast(fg, bg).toFixed(2)} must be >= 4.5`);
+        }
+        // Non-text (SC 1.4.11): input/select/prefix/cancel/close borders >=3:1 against card and their own surfaces.
+        for (const border of ['#7b8794', '#64748b']) {
+            for (const surface of ['#ffffff', '#f8fafc', '#f1f5f9']) {
+                assert.ok(contrast(border, surface) >= 3, `border ${border} on ${surface} must be >= 3:1 (got ${contrast(border, surface).toFixed(2)})`);
+            }
+        }
+        assert.ok(contrast('#0f766e', '#ffffff') >= 3, 'focus outline on white must be >= 3:1');
+
+        // Expense icon options: original 8 kept, 16 new valid lucide names added, values unique.
+        const iconBlock = html.match(/<select id="newExpenseIcon">([\s\S]*?)<\/select>/);
+        assert.ok(iconBlock, 'newExpenseIcon select must exist');
+        const optionValues = [...iconBlock[1].matchAll(/<option value="([^"]+)">/g)].map((m) => m[1]);
+        for (const legacy of ['shopping-bag', 'tv', 'heart-pulse', 'book-open', 'coffee', 'plane', 'gift', 'help-circle']) {
+            assert.ok(optionValues.includes(legacy), `original icon option must remain: ${legacy}`);
+        }
+        for (const added of ['home', 'utensils', 'car', 'fuel', 'zap', 'droplet', 'wifi', 'smartphone', 'credit-card', 'piggy-bank', 'heart', 'paw-print', 'dumbbell', 'sparkles', 'wrench', 'shield']) {
+            assert.ok(optionValues.includes(added), `new icon option must exist: ${added}`);
+        }
+        assert.equal(new Set(optionValues).size, optionValues.length, 'icon option values must be unique');
+        assert.equal(optionValues.length, 24, 'icon select must have exactly 8 original + 16 new options');
+        console.log('OK light-mode New Expense modal: bright white card/soft border+shadow, readable labels/inputs/buttons, scoped to #newExpenseModal, no !important, dark/base rules unchanged, contrast AA >=4.5 + non-text borders/focus >=3:1, 8 legacy + 16 new unique lucide icon options verified');
     }
 
     // Client VM harness

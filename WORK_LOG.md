@@ -2,6 +2,21 @@
 
 ---
 
+## 📅 2026-12-18 (iteration: New Expense modal light-mode polish + 16 new expense icons)
+
+* **บริบท:** ป๊อปอัป "เพิ่มหมวดหมู่รายจ่ายใหม่" (`#newExpenseModal`) ในโหมดสว่างออกทึบ/หม่นเพราะ `.modal-content.glass-panel` ใช้ `--panel-bg` โปร่งแสง (`rgba(255,255,255,0.7)`) ซ้อนบน overlay เข้ม (`.modal` `rgba(4,7,15,0.82)`) เหมือนปัญหา OT prompt รอบก่อน และเจ้าของต้องการตัวเลือกไอคอนหมวดรายจ่ายเพิ่มในช่องเลือกเดิม
+* **สิ่งที่ทำ:**
+  - `style.css`: เพิ่มบล็อกท้ายไฟล์ ทุก selector ขึ้นต้น `[data-theme="light"] #newExpenseModal` (ไม่ใช้ `!important`, ไม่แก้ base/dark/`.glass-panel`/global `.btn`): overlay `rgba(15,23,42,0.52)`, การ์ดขาว `#ffffff` + ขอบ `#e2e8f0` + เงานุ่ม, title/ข้อความ `#0f172a`, close-btn `#f1f5f9`/ขอบ `#7b8794`/`#475569` + hover + `:focus-visible` + 44px วงกลม (`border-radius: 50%` + inline-flex กึ่งกลาง), label `#1e293b`, input/select `#ffffff`/ขอบ `#7b8794`/placeholder `#64748b`/focus `#0f766e`, option อ่านชัด, prefix เป็นเพียงสีไอคอน `#1e293b` (ไม่มีพื้น/ขอบลอยทับช่องกรอก), ปุ่มยกเลิก `#f8fafc`/`#7b8794`/`#0f172a` 44px, ปุ่มยืนยัน gradient `#047857→#065f46` ตัวหนังสือขาวผ่าน AA ทั้ง rest (5.48/7.68:1) และ hover (7.68/9.72:1)
+  - `index.html`: `#newExpenseIcon` คง 8 ตัวเดิมครบ เพิ่ม 16 ไอคอนหมวดที่ใช้บ่อย รวม 24 ค่าไม่ซ้ำ — ตรวจชื่อ valid ใน `lucide@latest` กับ unpkg lucide-static แล้วทุกตัว (HTTP 200): `home`, `utensils`, `car`, `fuel`, `zap`, `droplet`, `wifi`, `smartphone`, `credit-card`, `piggy-bank`, `heart`, `paw-print`, `dumbbell`, `sparkles`, `wrench`, `shield`
+  - `app.js`: เปิด modal แล้วรีเซ็ต select ไอคอนกลับตัวเลือกแรก (ชื่อ/จำนวนเงินรีเซ็ตอยู่แล้ว); สูตรเงินเดือน/รายรับ/Push/PIN ไม่แตะ
+  - `sw.js`: bump `CACHE_NAME` `salaryhub-v65` → `salaryhub-v66`
+  - `tests/web-push.test.js`: cache assertion v66 (v65-v60 ไม่เหลือ) + ส่วนใหม่ 15c ตรวจ scope เข้ม/ไม่มี `!important`/ไม่รั่วไป id อื่น/dark-base ไม่เปลี่ยน + contrast คำนวณจาก hex จริง (text ≥4.5:1 ทั้ง 9 คู่, ขอบ `#7b8794`/`#64748b` ≥3:1 บน 3 พื้น, focus `#0f766e` 5.47:1) + ตรวจ option 8 เดิม + 16 ใหม่ ไม่ซ้ำ รวม 24; แก้ 15b ให้ slice เฉพาะ section ตัวเอง
+  - Docs: `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` อัปเดตรอบนี้/cache v66/production `799d399`/สถานะ working tree รอ owner
+* **ไฟล์ที่แก้ไข:** `style.css`, `index.html`, `app.js`, `sw.js`, `tests/web-push.test.js`, `README.md`, `PROGRESS.md`, `docs/HANDOVER.md`, `WORK_LOG.md` (`www/` rebuild sync)
+* **สถานะ:** แก้ใน working tree บน HEAD `799d399` แล้ว ยังไม่ commit/push/deploy
+
+---
+
 ## 📅 2026-12-18 (iteration: bugfix OT prompt answer "ไม่ทำ" did not record the day)
 
 * **บริบท:** ผู้ใช้กด "ไม่ทำโอที" จากแจ้งเตือนโอทีแล้วระบบไม่บันทึกอะไรเลย (Probe reproduce ยืนยัน: `calData[todayKey]` เป็น empty object ค้าง, ไม่อัปเดต `daysWorked`/`monthlyData[targetMonth].inputs`/ปฏิทิน) และพบปัญหาต่อเนื่อง: `didOt=true` บวก `daysWorked` เบิ้ลถ้าวันนี้ `worked=true` อยู่แล้ว, เปลี่ยนคำตอบแล้ว `otDays`/`weekendDays` ค้างไม่ถูกเคลียร์, cross-month บันทึกผิดเดือน, `calendarModal` เปิดค้างไม่ re-render, วันหยุดกด "ไม่ทำ" สร้าง empty record ค้างใน localStorage

@@ -1852,6 +1852,9 @@ function initEventListeners() {
              modalEl.classList.add('active');
              document.getElementById('newExpenseLabel').value = '';
              document.getElementById('newExpenseValue').value = '';
+             // รีเซ็ตไอคอนกลับตัวเลือกแรกทุกครั้งที่เปิดใหม่
+             const iconSelect = document.getElementById('newExpenseIcon');
+             if (iconSelect) iconSelect.selectedIndex = 0;
          });
      }
  

@@ -6329,3 +6329,113 @@ body.modal-open {
     outline: 2px solid #0f766e;
     outline-offset: 2px;
 }
+
+/* ==========================================================================
+   Light mode: New Expense modal (bright clean white card)
+   Scoped strictly to #newExpenseModal; dark theme and other modals stay unchanged.
+   ========================================================================== */
+[data-theme="light"] #newExpenseModal {
+    background: rgba(15, 23, 42, 0.52);
+}
+
+[data-theme="light"] #newExpenseModal .modal-content {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    color: #0f172a;
+    box-shadow: 0 24px 64px rgba(15, 23, 42, 0.26), 0 8px 20px rgba(15, 23, 42, 0.12);
+}
+
+[data-theme="light"] #newExpenseModal .modal-header h2 {
+    color: #0f172a;
+}
+
+[data-theme="light"] #newExpenseModal .modal-header .close-btn {
+    background: #f1f5f9;
+    border: 1px solid #7b8794;
+    color: #475569;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    padding: 0;
+}
+
+[data-theme="light"] #newExpenseModal .modal-header .close-btn:hover {
+    background: #e2e8f0;
+    border-color: #64748b;
+    color: #0f172a;
+}
+
+[data-theme="light"] #newExpenseModal .modal-header .close-btn:focus-visible {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
+}
+
+[data-theme="light"] #newExpenseModal .form-group-modern label {
+    color: #1e293b;
+}
+
+[data-theme="light"] #newExpenseModal .form-group-modern input,
+[data-theme="light"] #newExpenseModal .form-group-modern select {
+    background: #ffffff;
+    border: 1px solid #7b8794;
+    color: #0f172a;
+}
+
+[data-theme="light"] #newExpenseModal .form-group-modern input::placeholder {
+    color: #64748b;
+}
+
+[data-theme="light"] #newExpenseModal .form-group-modern input:focus,
+[data-theme="light"] #newExpenseModal .form-group-modern select:focus {
+    border-color: #0f766e;
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.18);
+    outline: none;
+}
+
+[data-theme="light"] #newExpenseModal .form-group-modern select option {
+    background: #ffffff;
+    color: #0f172a;
+}
+
+[data-theme="light"] #newExpenseModal .input-with-icon .prefix {
+    color: #1e293b;
+}
+
+[data-theme="light"] #newExpenseModal .modal-footer .btn-secondary {
+    background: #f8fafc;
+    border: 1px solid #7b8794;
+    color: #0f172a;
+    min-height: 44px;
+}
+
+[data-theme="light"] #newExpenseModal .modal-footer .btn-secondary:hover {
+    background: #f1f5f9;
+    border-color: #64748b;
+    color: #0f172a;
+}
+
+[data-theme="light"] #newExpenseModal .modal-footer .btn-secondary:focus-visible {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
+}
+
+[data-theme="light"] #newExpenseModal .modal-footer .btn-primary {
+    background: linear-gradient(135deg, #047857, #065f46);
+    color: #ffffff;
+    box-shadow: 0 8px 20px rgba(4, 120, 87, 0.28);
+    min-height: 44px;
+}
+
+[data-theme="light"] #newExpenseModal .modal-footer .btn-primary:hover {
+    background: linear-gradient(135deg, #065f46, #064e3b);
+    box-shadow: 0 10px 24px rgba(4, 120, 87, 0.32);
+}
+
+[data-theme="light"] #newExpenseModal .modal-footer .btn-primary:focus-visible {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
+}
