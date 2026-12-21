@@ -17,7 +17,7 @@
   - High-res raster master: `icons/master-concept-b.jpg`
   - PWA icons: `icons/icon-512.png`, `icons/icon-192.png`, `icons/apple-touch-icon.png`
   - Favicons: `favicon.ico`, `icons/favicon.png`
-  - Reproducible generation script: `generate-icons.py`
+  - Reproducible generation script: `scripts/generate-icons.py`
 
 ## 2026-09-05: Dedicated Apple Touch Icon Suite & iOS PWA Splash Screens
 

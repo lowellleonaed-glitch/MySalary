@@ -3,7 +3,7 @@
  * Version 1.0.0
  */
 
-const CACHE_NAME = 'salaryhub-v66';
+const CACHE_NAME = 'salaryhub-v67';
 const STATIC_ASSETS = [
     './',
     './index.html',
@@ -19,13 +19,6 @@ const STATIC_ASSETS = [
     './apple-touch-icon-precomposed.png',
     './icon-192.png',
     './icon-512.png',
-    '/favicon.svg',
-    '/favicon-32x32.png',
-    '/favicon-16x16.png',
-    '/apple-touch-icon.png',
-    '/apple-touch-icon-precomposed.png',
-    '/icon-192.png',
-    '/icon-512.png',
     './icons/favicon.png',
     './icons/icon.svg',
     './icons/icon-192.png',
@@ -33,7 +26,6 @@ const STATIC_ASSETS = [
     './icons/apple-touch-icon.png',
     './icons/apple-touch-icon-180x180.png',
     'https://unpkg.com/lucide@latest',
-    'https://cdn.jsdelivr.net/npm/chart.js',
     'https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap'
 ];
 
@@ -81,28 +73,36 @@ self.addEventListener('fetch', (event) => {
     if (requestUrl.pathname.startsWith('/api/')) return;
 
     // For same-origin resources & CDN libraries
+    const isSameOrigin = requestUrl.origin === self.location.origin;
     event.respondWith(
-        caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
-            const fetchPromise = fetch(event.request)
-                .then((networkResponse) => {
-                    if (networkResponse && networkResponse.status === 200) {
-                        const responseToCache = networkResponse.clone();
-                        caches.open(CACHE_NAME).then((cache) => {
-                            cache.put(event.request, responseToCache);
-                        });
-                    }
-                    return networkResponse;
-                })
-                .catch(() => {
-                    // If network fails and no cache, fallback for html navigation
-                    if (event.request.mode === 'navigate') {
-                        return caches.match('./index.html', { ignoreSearch: true });
-                    }
-                });
+        caches.match(event.request)
+            .then((exactMatch) => exactMatch || (isSameOrigin ? caches.match(event.request, { ignoreSearch: true }) : undefined))
+            .then((cachedResponse) => {
+                const fetchPromise = fetch(event.request)
+                    .then((networkResponse) => {
+                        if (networkResponse && (networkResponse.status === 200 || networkResponse.type === 'opaque')) {
+                            const responseToCache = networkResponse.clone();
+                            const cacheKey = isSameOrigin && requestUrl.search
+                                ? new Request(requestUrl.origin + requestUrl.pathname, { method: 'GET' })
+                                : event.request;
+                            caches.open(CACHE_NAME).then((cache) => {
+                                cache.put(cacheKey, responseToCache).catch(() => {});
+                            });
+                        }
+                        return networkResponse;
+                    })
+                    .catch(async () => {
+                        // If network fails and no cache, fallback for html navigation or return valid 503 Response
+                        if (event.request.mode === 'navigate') {
+                            const shell = await caches.match('./index.html', { ignoreSearch: true });
+                            if (shell) return shell;
+                        }
+                        return new Response('Offline', { status: 503, statusText: 'Offline' });
+                    });
 
-            // Return cached response immediately if exists, otherwise wait for network
-            return cachedResponse || fetchPromise;
-        })
+                // Return cached response immediately if exists, otherwise wait for network
+                return cachedResponse || fetchPromise;
+            })
     );
 });
 

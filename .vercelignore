@@ -16,6 +16,8 @@ tests
 .trae-html-share-packages
 .vscode
 .idea
+.freebuff
+.screenshots
 *.log
 *.zip
 *.apk

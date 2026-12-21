@@ -1,3 +1,5 @@
+'use strict';
+
 const { createResubscribeHandler } = require('../../lib/push');
 
 module.exports = createResubscribeHandler();

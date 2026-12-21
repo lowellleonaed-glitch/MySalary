@@ -73,10 +73,23 @@ const DEFAULT_OT_PROMPT_CONFIG = {
     time: '17:00'
 };
 
+function escapeHtml(value) {
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function escapeJsAttr(value) {
+    return escapeHtml(String(value ?? '').replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
+}
+
 let state = {
-    config: { ...DEFAULT_CONFIG },
+    config: { ...DEFAULT_CONFIG, customRates: [] },
     inputs: { ...DEFAULT_INPUTS },
-    expenses: [ ...DEFAULT_EXPENSES ],
+    expenses: DEFAULT_EXPENSES.map(item => ({ ...item })),
     history: [],
     monthlyData: {},
     currentMonth: '',      // e.g. "พฤษภาคม 2569"
@@ -281,7 +294,8 @@ function populateMonthSelector(targetMonth) {
 
     monthSelect.innerHTML = sortedMonths.map(m => {
         const isSel = (m === activeMonth) ? 'selected' : '';
-        return `<option value="${m}" ${isSel}>${m}</option>`;
+        const safeMonth = escapeHtml(m);
+        return `<option value="${safeMonth}" ${isSel}>${safeMonth}</option>`;
     }).join('');
 
     monthSelect.value = activeMonth;
@@ -435,17 +449,17 @@ function loadDataFromLocalStorage() {
         }
 
         const storedPin = parseStoredJson(localStorage.getItem(STORAGE_KEYS.pin), null);
-        if (storedPin && typeof storedPin === 'object') {
+        if (storedPin && typeof storedPin === 'object' && !Array.isArray(storedPin)) {
             state.pinConfig = { ...DEFAULT_PIN_CONFIG, ...storedPin };
         }
 
         const storedOtPrompt = parseStoredJson(localStorage.getItem(STORAGE_KEYS.otPromptConfig), null);
-        if (storedOtPrompt && typeof storedOtPrompt === 'object') {
+        if (storedOtPrompt && typeof storedOtPrompt === 'object' && !Array.isArray(storedOtPrompt)) {
             state.otPromptConfig = { ...DEFAULT_OT_PROMPT_CONFIG, ...storedOtPrompt };
         }
 
         const storedPushState = parseStoredJson(localStorage.getItem(STORAGE_KEYS.pushState), null);
-        if (storedPushState && typeof storedPushState === 'object') {
+        if (storedPushState && typeof storedPushState === 'object' && !Array.isArray(storedPushState)) {
             state.pushState = {
                 enabled: !!storedPushState.enabled,
                 endpoint: typeof storedPushState.endpoint === 'string' && storedPushState.endpoint ? storedPushState.endpoint : null
@@ -474,6 +488,8 @@ function saveDataToLocalStorage() {
         localStorage.setItem(STORAGE_KEYS.otPromptConfig, JSON.stringify(state.otPromptConfig));
     } catch (e) {
         console.error("Error writing localStorage", e);
+        const isQuota = e && (e.name === 'QuotaExceededError' || e.name === 'NS_ERROR_DOM_QUOTA_REACHED' || e.code === 22 || e.code === 1014);
+        showToast(isQuota ? 'พื้นที่จัดเก็บข้อมูลเต็ม ไม่สามารถบันทึกข้อมูลได้' : 'ไม่สามารถบันทึกข้อมูลลงเครื่องได้', 'error');
     }
 }
 
@@ -526,7 +542,7 @@ function renderAnnualSummary() {
                 <div class="history-card-top annual-card-top">
                     <div class="history-month annual-month">
                         <div class="history-month-meta annual-month-meta">
-                            <span class="history-month-name">ปี ${year}</span>
+                            <span class="history-month-name">ปี ${escapeHtml(year)}</span>
                             <div class="history-badges">
                                 <span class="history-chip days">${item.months}/12 เดือน</span>
                                 <span class="annual-rate ${rateClass}">${savingsRate}% ออม</span>
@@ -705,7 +721,7 @@ function validatePayrollInputs(config, inputs) {
         'standardHours', 'otHoursPerDay', 'mulOtNormal', 'mulWeekendStd',
         'mulWeekendOt', 'socialSecurity'
     ];
-    const nonNegativeInputs = ['daysWorked', 'otDays', 'weekendDays', 'shiftDays', 'bonus'];
+    const nonNegativeInputs = ['daysWorked', 'halfDays', 'otDays', 'weekendDays', 'shiftDays', 'bonus'];
 
     nonNegativeConfig.forEach(key => {
         if (!Number.isFinite(Number(config[key])) || Number(config[key]) < 0) {
@@ -713,13 +729,22 @@ function validatePayrollInputs(config, inputs) {
         }
     });
     nonNegativeInputs.forEach(key => {
-        if (!Number.isFinite(Number(inputs[key])) || Number(inputs[key]) < 0) {
+        if (!Number.isFinite(Number(inputs[key] ?? 0)) || Number(inputs[key] ?? 0) < 0) {
             errors.push('ข้อมูล ' + key + ' ต้องเป็นตัวเลขไม่ติดลบ');
         }
     });
 
-    if (Number(config.baseDays) <= 0) errors.push('ตัวหารจำนวนวันต้องมากกว่า 0');
-    if (Number(config.standardHours) <= 0) errors.push('ชั่วโมงทำงานมาตรฐานต้องมากกว่า 0');
+    if (Array.isArray(config.customRates)) {
+        config.customRates.forEach((cr, idx) => {
+            const val = Number(cr && cr.rate);
+            if (!Number.isFinite(val) || val < 0) {
+                errors.push('อัตราเพิ่มเติมรายการที่ ' + (idx + 1) + ' ต้องเป็นตัวเลขไม่ติดลบ');
+            }
+        });
+    }
+
+    if (!Number.isFinite(Number(config.baseDays)) || Number(config.baseDays) <= 0) errors.push('ตัวหารจำนวนวันต้องมากกว่า 0');
+    if (!Number.isFinite(Number(config.standardHours)) || Number(config.standardHours) <= 0) errors.push('ชั่วโมงทำงานมาตรฐานต้องมากกว่า 0');
     if (Number(inputs.otDays) > MAX_OT_DAYS) errors.push('จำนวนวันที่ทำโอที (จ-ศ) ต้องไม่เกิน ' + MAX_OT_DAYS + ' วัน');
     if (Number(inputs.weekendDays) > MAX_WEEKEND_DAYS) errors.push('วันทำงานวันหยุด (ส-อา) ต้องไม่เกิน ' + MAX_WEEKEND_DAYS + ' วัน');
     return errors;
@@ -727,18 +752,43 @@ function validatePayrollInputs(config, inputs) {
 
 // 6.2 Core payroll calculation
 function calculatePayroll(c, i, expenses) {
-    const hasIncomeInput =
-        Number(i.daysWorked || 0) > 0 ||
-        Number(i.halfDays || 0) > 0 ||
-        Number(i.otDays || 0) > 0 ||
-        Number(i.weekendDays || 0) > 0 ||
-        Number(i.shiftDays || 0) > 0 ||
-        Number(i.bonus || 0) > 0;
+    const safeConfig = (c && typeof c === 'object') ? c : DEFAULT_CONFIG;
+    const safeInputs = (i && typeof i === 'object') ? i : DEFAULT_INPUTS;
+    const safeExpenses = Array.isArray(expenses) ? expenses : [];
+    const safeNum = (v, fallback = 0) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? n : fallback;
+    };
+    const safeNonNeg = (v, fallback = 0) => Math.max(0, safeNum(v, fallback));
 
-    const dailyRate = c.baseSalary / c.baseDays;
-    const halfDaysCount = Math.max(0, Number(i.halfDays || 0));
+    const daysWorkedCount = safeNonNeg(safeInputs.daysWorked);
+    const halfDaysCount = safeNonNeg(safeInputs.halfDays);
+    const otDaysCount = safeNonNeg(safeInputs.otDays);
+    const weekendDaysCount = safeNonNeg(safeInputs.weekendDays);
+    const shiftDaysCount = safeNonNeg(safeInputs.shiftDays);
+    const bonusAmount = safeNonNeg(safeInputs.bonus);
+
+    const hasIncomeInput =
+        daysWorkedCount > 0 ||
+        halfDaysCount > 0 ||
+        otDaysCount > 0 ||
+        weekendDaysCount > 0 ||
+        shiftDaysCount > 0 ||
+        bonusAmount > 0;
+
+    const baseSalary = safeNonNeg(safeConfig.baseSalary);
+    const baseDays = safeNum(safeConfig.baseDays, 0) > 0 ? safeNum(safeConfig.baseDays, 0) : 0;
+    const standardHours = safeNum(safeConfig.standardHours, 0) > 0 ? safeNum(safeConfig.standardHours, 0) : 0;
+    const otHoursPerDay = safeNonNeg(safeConfig.otHoursPerDay);
+    const mulOtNormal = safeNonNeg(safeConfig.mulOtNormal);
+    const mulWeekendStd = safeNonNeg(safeConfig.mulWeekendStd);
+    const mulWeekendOt = safeNonNeg(safeConfig.mulWeekendOt);
+    const socialSecurityRate = safeNonNeg(safeConfig.socialSecurity);
+
+    const dailyRate = baseDays > 0 ? (baseSalary / baseDays) : 0;
+    const hourlyRate = standardHours > 0 ? (dailyRate / standardHours) : 0;
     const halfDayDeduction = halfDaysCount * (dailyRate * 0.5);
-    const baseWagePay = hasIncomeInput ? Math.max(0, c.baseSalary - halfDayDeduction) : 0;
+    const baseWagePay = hasIncomeInput ? Math.max(0, baseSalary - halfDayDeduction) : 0;
 
     const result = {
         dailyRate: dailyRate,
@@ -746,50 +796,51 @@ function calculatePayroll(c, i, expenses) {
         halfDayDeduction: halfDayDeduction,
         halfDays: halfDaysCount,
         otRateNormal: 0,
-        otHoursNormal: (Number(i.otDays) || 0) * c.otHoursPerDay,
+        otHoursNormal: otDaysCount * otHoursPerDay,
         otPayNormal: 0,
         weekendStdRate: 0,
-        weekendStdHours: (Number(i.weekendDays) || 0) * c.standardHours,
+        weekendStdHours: weekendDaysCount * standardHours,
         weekendStdPay: 0,
         weekendOtRate: 0,
-        weekendOtHours: (Number(i.weekendDays) || 0) * c.otHoursPerDay,
+        weekendOtHours: weekendDaysCount * otHoursPerDay,
         weekendOtPay: 0,
-        shiftPay: (Number(i.shiftDays) || 0) * c.shiftRate,
-        breakfastPay: (Number(i.daysWorked || 0) + halfDaysCount) * c.breakfastRate,
-        otFoodPay: ((Number(i.otDays) || 0) + (Number(i.weekendDays) || 0)) * c.otFoodRate,
-        travelPay: (Number(i.daysWorked || 0) + halfDaysCount) * c.travelRate,
-        targetPay: (Number(i.daysWorked || 0)) * c.targetRate,
-        rentPay: hasIncomeInput ? c.rentRate : 0,
-        diligencePay: hasIncomeInput ? c.diligenceRate : 0,
-        incentivePay: hasIncomeInput ? c.incentiveRate : 0,
-        bonusPay: Number(i.bonus) || 0,
+        shiftPay: shiftDaysCount * safeNonNeg(safeConfig.shiftRate),
+        breakfastPay: (daysWorkedCount + halfDaysCount) * safeNonNeg(safeConfig.breakfastRate),
+        otFoodPay: (otDaysCount + weekendDaysCount) * safeNonNeg(safeConfig.otFoodRate),
+        travelPay: (daysWorkedCount + halfDaysCount) * safeNonNeg(safeConfig.travelRate),
+        targetPay: daysWorkedCount * safeNonNeg(safeConfig.targetRate),
+        rentPay: hasIncomeInput ? safeNonNeg(safeConfig.rentRate) : 0,
+        diligencePay: hasIncomeInput ? safeNonNeg(safeConfig.diligenceRate) : 0,
+        incentivePay: hasIncomeInput ? safeNonNeg(safeConfig.incentiveRate) : 0,
+        bonusPay: bonusAmount,
         totalRevenue: 0,
         totalExpenses: 0,
-        socialSecurity: hasIncomeInput ? c.socialSecurity : 0,
+        socialSecurity: hasIncomeInput ? socialSecurityRate : 0,
         netBalance: 0,
         savingsRate: 0
     };
 
-    result.otRateNormal = (result.dailyRate / c.standardHours) * c.mulOtNormal;
+    result.otRateNormal = hourlyRate * mulOtNormal;
     result.otPayNormal = result.otHoursNormal * result.otRateNormal;
-    result.weekendStdRate = (result.dailyRate / c.standardHours) * c.mulWeekendStd;
+    result.weekendStdRate = hourlyRate * mulWeekendStd;
     result.weekendStdPay = result.weekendStdHours * result.weekendStdRate;
-    result.weekendOtRate = (result.dailyRate / c.standardHours) * c.mulWeekendOt;
+    result.weekendOtRate = hourlyRate * mulWeekendOt;
     result.weekendOtPay = result.weekendOtHours * result.weekendOtRate;
 
     let customRatesPay = 0;
     const customRateItems = [];
-    if (Array.isArray(c.customRates)) {
-        c.customRates.forEach(cr => {
-            const rateVal = Number(cr.rate) || 0;
+    if (Array.isArray(safeConfig.customRates)) {
+        safeConfig.customRates.forEach(cr => {
+            if (!cr || typeof cr !== 'object') return;
+            const rateVal = safeNonNeg(cr.rate);
             let pay = 0;
             let badge = '';
             if (cr.type === 'daily') {
-                const totalWorkDays = (Number(i.daysWorked || 0) + halfDaysCount);
+                const totalWorkDays = daysWorkedCount + halfDaysCount;
                 pay = totalWorkDays * rateVal;
-                badge = (i.halfDays > 0)
-                    ? `${i.daysWorked} วันทำงาน + ${i.halfDays} วันลาครึ่งวัน`
-                    : `${i.daysWorked} วันทำงาน`;
+                badge = (halfDaysCount > 0)
+                    ? `${daysWorkedCount} วันทำงาน + ${halfDaysCount} วันลาครึ่งวัน`
+                    : `${daysWorkedCount} วันทำงาน`;
             } else {
                 pay = hasIncomeInput ? rateVal : 0;
                 badge = 'รายเดือนคงที่';
@@ -825,7 +876,7 @@ function calculatePayroll(c, i, expenses) {
         result.bonusPay +
         customRatesPay;
 
-    const sumUserExpenses = expenses.reduce((sum, item) => sum + Number(item.value || 0), 0);
+    const sumUserExpenses = safeExpenses.reduce((sum, item) => sum + safeNonNeg(item && item.value), 0);
     result.totalExpenses = sumUserExpenses + result.socialSecurity;
     result.netBalance = result.totalRevenue - result.totalExpenses;
     result.savingsRate = result.totalRevenue > 0
@@ -862,13 +913,17 @@ function updateDashboardUI() {
 
     // Expenses Percentage
     const expPercent = calculations.totalRevenue > 0 ? ((calculations.totalExpenses / calculations.totalRevenue) * 100).toFixed(1) : 0;
-    document.getElementById('kpiExpensesPercent').textContent = `${expPercent}%`;
-    document.getElementById('kpiExpensesProgress').style.width = `${Math.min(expPercent, 100)}%`;
+    const expPercentEl = document.getElementById('kpiExpensesPercent');
+    const expProgressEl = document.getElementById('kpiExpensesProgress');
+    if (expPercentEl) expPercentEl.textContent = `${expPercent}%`;
+    if (expProgressEl) expProgressEl.style.width = `${Math.min(expPercent, 100)}%`;
 
     // Balance Percentage
     const balPercent = calculations.totalRevenue > 0 ? ((calculations.netBalance / calculations.totalRevenue) * 100).toFixed(1) : 0;
-    document.getElementById('kpiBalancePercent').textContent = `${balPercent}%`;
-    document.getElementById('kpiBalanceProgress').style.width = `${Math.max(Math.min(balPercent, 100), 0)}%`;
+    const balPercentEl = document.getElementById('kpiBalancePercent');
+    const balProgressEl = document.getElementById('kpiBalanceProgress');
+    if (balPercentEl) balPercentEl.textContent = `${balPercent}%`;
+    if (balProgressEl) balProgressEl.style.width = `${Math.max(Math.min(balPercent, 100), 0)}%`;
 
     // Sidebar/Mini Stats update (if present)
     const miniSavingsEl = document.getElementById('miniSavingsRate');
@@ -889,8 +944,10 @@ function updateDashboardUI() {
     if (expSumBalance) expSumBalance.textContent = calculations.netBalance.toLocaleString('th-TH', { minimumFractionDigits: 2 });
 
     // Slider counters text info sync
-    document.getElementById('textTotalOtHours').textContent = calculations.otHoursNormal;
-    document.getElementById('textWeekendOtHours').textContent = calculations.weekendOtHours;
+    const otHoursEl = document.getElementById('textTotalOtHours');
+    const weekendOtHoursEl = document.getElementById('textWeekendOtHours');
+    if (otHoursEl) otHoursEl.textContent = calculations.otHoursNormal;
+    if (weekendOtHoursEl) weekendOtHoursEl.textContent = calculations.weekendOtHours;
 }
 
 // Update the formulas help text rates dynamically
@@ -905,27 +962,34 @@ function updateDetailPills() {
 }
 
 // Animate numbers smoothly
+const animateRafMap = new WeakMap();
+
 function animateNumber(element, targetValue) {
     if (!element) return;
-    
+
+    const prevRaf = animateRafMap.get(element);
+    if (prevRaf) cancelAnimationFrame(prevRaf);
+
+    const safeTarget = Number.isFinite(Number(targetValue)) ? Number(targetValue) : 0;
     const duration = 800; // ms
     const startTime = performance.now();
-    const startValue = parseFloat(element.textContent.replace(/,/g, '')) || 0;
-    
+    const startValue = parseFloat(String(element.textContent || '').replace(/,/g, '')) || 0;
+
     function update(currentTime) {
         const elapsed = currentTime - startTime;
         if (elapsed >= duration) {
-            element.textContent = targetValue.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            element.textContent = safeTarget.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+            animateRafMap.delete(element);
         } else {
             const progress = elapsed / duration;
             // Ease out cubic
             const easedProgress = 1 - Math.pow(1 - progress, 3);
-            const value = startValue + (targetValue - startValue) * easedProgress;
+            const value = startValue + (safeTarget - startValue) * easedProgress;
             element.textContent = value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-            requestAnimationFrame(update);
+            animateRafMap.set(element, requestAnimationFrame(update));
         }
     }
-    requestAnimationFrame(update);
+    animateRafMap.set(element, requestAnimationFrame(update));
 }
 
 // ==========================================================================
@@ -949,7 +1013,7 @@ function renderSalaryTable() {
                 ? `${c.baseDays} วันปกติ (ลาครึ่งวัน ${i.halfDays} วัน หัก ฿${(calculations.halfDayDeduction || 0).toFixed(2)})`
                 : `${c.baseDays} วันปกติ`,
             rate: `฿${c.baseSalary.toLocaleString('th-TH')}`,
-            val: calculations.baseWagePay || c.baseSalary
+            val: calculations.baseWagePay ?? 0
         },
         {
             name: 'โอที จ-ศ',
@@ -1061,13 +1125,13 @@ function renderSalaryTable() {
             <tr>
                 <td>
                     <div class="table-item-name">
-                        <i data-lucide="${item.icon}"></i>
-                        <strong>${item.name}</strong>
+                        <i data-lucide="${escapeHtml(item.icon)}"></i>
+                        <strong>${escapeHtml(item.name)}</strong>
                     </div>
                 </td>
-                <td><span class="cell-pill">${item.badge}</span></td>
-                <td><span class="cell-rate">${item.rate}</span></td>
-                <td class="text-right cell-val">฿${item.val.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                <td><span class="cell-pill">${escapeHtml(item.badge)}</span></td>
+                <td><span class="cell-rate">${escapeHtml(item.rate)}</span></td>
+                <td class="text-right cell-val">฿${Number(item.val || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
             </tr>
         `).join('');
     }
@@ -1075,22 +1139,23 @@ function renderSalaryTable() {
     // 2. Render Mobile Cards
     if (mobileContainer) {
         mobileContainer.innerHTML = items.map(item => {
-            const hasVal = item.val > 0;
+            const valNum = Number(item.val || 0);
+            const hasVal = valNum > 0;
             return `
             <div class="salary-card-item ${hasVal ? 'has-value' : 'is-zero'}">
                 <div class="salary-card-head">
                     <div class="salary-item-icon">
-                        <i data-lucide="${item.icon}"></i>
+                        <i data-lucide="${escapeHtml(item.icon)}"></i>
                     </div>
-                    <span class="salary-item-title">${item.name}</span>
+                    <span class="salary-item-title">${escapeHtml(item.name)}</span>
                 </div>
                 <div class="salary-card-body">
-                    <span class="salary-item-badge">${item.badge}</span>
-                    <span class="salary-item-rate">${item.rate}</span>
+                    <span class="salary-item-badge">${escapeHtml(item.badge)}</span>
+                    <span class="salary-item-rate">${escapeHtml(item.rate)}</span>
                 </div>
                 <div class="salary-card-foot">
                     <span class="salary-foot-label">รวม</span>
-                    <span class="salary-item-amount">฿${item.val.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                    <span class="salary-item-amount">฿${valNum.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
                 </div>
             </div>
         `;
@@ -1126,26 +1191,31 @@ function renderExpensesInputs() {
     let html = '';
     state.expenses.forEach((item, index) => {
         const theme = expenseColors[index % expenseColors.length];
+        const safeId = escapeHtml(item.id);
+        const safeIdJs = escapeJsAttr(item.id);
+        const safeLabel = escapeHtml(item.label);
+        const safeIcon = escapeHtml(item.icon || 'circle-dollar-sign');
+        const safeVal = Math.max(0, Number(item.value) || 0);
         const iconMarkup = `
             <div class="expense-icon-badge" style="background: ${theme.bg}; color: ${theme.color};">
-                <i data-lucide="${item.icon || 'circle-dollar-sign'}"></i>
+                <i data-lucide="${safeIcon}"></i>
             </div>
         `;
         
-        const deleteBtn = `<button class="delete-expense-btn" onclick="deleteExpenseItem('${item.id}')" title="ลบรายการนี้" aria-label="ลบรายการ ${item.label}"><i data-lucide="trash-2"></i></button>`;
+        const deleteBtn = `<button class="delete-expense-btn" onclick="deleteExpenseItem('${safeIdJs}')" title="ลบรายการนี้" aria-label="ลบรายการ ${safeLabel}"><i data-lucide="trash-2"></i></button>`;
 
         html += `
-            <div class="expense-row-item" id="card_${item.id}" style="--accent-border: ${theme.color};">
+            <div class="expense-row-item" id="card_${safeId}" style="--accent-border: ${theme.color};">
                 <div class="expense-row-left">
                     ${iconMarkup}
                     <div class="expense-row-info">
-                        <label for="inp_${item.id}" class="expense-row-label" title="${item.label}">${item.label}</label>
+                        <label for="inp_${safeId}" class="expense-row-label" title="${safeLabel}">${safeLabel}</label>
                     </div>
                 </div>
                 <div class="expense-row-right">
                     <div class="input-with-icon expense-row-input">
                         <span class="prefix">฿</span>
-                        <input type="number" id="inp_${item.id}" min="0" value="${item.value}" onfocus="this.select()" onchange="updateExpenseValue('${item.id}', this.value)" placeholder="0">
+                        <input type="number" id="inp_${safeId}" min="0" value="${safeVal}" onfocus="this.select()" onchange="updateExpenseValue('${safeIdJs}', this.value)" placeholder="0">
                     </div>
                     ${deleteBtn}
                 </div>
@@ -1183,7 +1253,7 @@ function renderExpensesInputs() {
 function updateExpenseValue(id, val) {
     const item = state.expenses.find(e => e.id === id);
     if (item) {
-        item.value = Number(val) || 0;
+        item.value = Math.max(0, Number(val) || 0);
         calculateAll();
         updateChart();
         saveDataToLocalStorage();
@@ -1225,25 +1295,35 @@ function renderHistoryList() {
 
     let html = '';
     sortedHistory.forEach((record) => {
-        // Find total OT hours saved
-        const wkdayOtHrs = record.inputs.otDays * record.config.otHoursPerDay;
-        const wkndOtHrs = record.inputs.weekendDays * record.config.otHoursPerDay;
+        if (!record || typeof record !== 'object') return;
+        const recInputs = (record.inputs && typeof record.inputs === 'object') ? record.inputs : {};
+        const recConfig = (record.config && typeof record.config === 'object') ? record.config : DEFAULT_CONFIG;
+        const otHrsPerDay = Number(recConfig.otHoursPerDay ?? DEFAULT_CONFIG.otHoursPerDay) || 0;
+        const wkdayOtHrs = (Number(recInputs.otDays) || 0) * otHrsPerDay;
+        const wkndOtHrs = (Number(recInputs.weekendDays) || 0) * otHrsPerDay;
         const totalOtHrs = wkdayOtHrs + wkndOtHrs;
-        const balanceClass = Number(record.netBalance || 0) >= 0 ? 'is-positive' : 'is-negative';
+        const totalRev = Number(record.totalRevenue) || 0;
+        const totalExp = Number(record.totalExpenses) || 0;
+        const netBal = Number(record.netBalance) || 0;
+        const balanceClass = netBal >= 0 ? 'is-positive' : 'is-negative';
+        const safeId = escapeHtml(record.id);
+        const safeIdJs = escapeJsAttr(record.id);
+        const safeMonth = escapeHtml(record.month || '');
+        const daysWorked = Number(recInputs.daysWorked) || 0;
 
         html += `
-            <article class="history-card ${balanceClass}" id="history_${record.id}">
+            <article class="history-card ${balanceClass}" id="history_${safeId}">
                 <div class="history-card-top">
                     <div class="history-month">
                         <div class="history-month-meta">
-                            <span class="history-month-name">${record.month}</span>
+                            <span class="history-month-name">${safeMonth}</span>
                             <div class="history-badges">
-                                <span class="history-chip days">${record.inputs.daysWorked} วัน</span>
+                                <span class="history-chip days">${daysWorked} วัน</span>
                                 <span class="history-chip ot">OT ${totalOtHrs} ชม.</span>
                             </div>
                         </div>
                         <div class="history-card-actions actions">
-                            <button class="btn btn-secondary btn-sm history-action-btn btn-danger-action" onclick="deleteHistoryRecord('${record.id}')" title="ลบบันทึกเดือนนี้" aria-label="ลบบันทึกของ ${record.month}">
+                            <button class="btn btn-secondary btn-sm history-action-btn btn-danger-action" onclick="deleteHistoryRecord('${safeIdJs}')" title="ลบบันทึกเดือนนี้" aria-label="ลบบันทึกของ ${safeMonth}">
                                 <i data-lucide="trash-2"></i>
                             </button>
                         </div>
@@ -1252,15 +1332,15 @@ function renderHistoryList() {
                 <div class="history-card-stats history-metrics-group">
                     <div class="history-stat income val-income">
                         <span class="lbl">รายรับ</span>
-                        <span class="val">฿${record.totalRevenue.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                        <span class="val">฿${totalRev.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
                     </div>
                     <div class="history-stat expense val-expense">
                         <span class="lbl">รายจ่าย</span>
-                        <span class="val">฿${record.totalExpenses.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                        <span class="val">฿${totalExp.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
                     </div>
                     <div class="history-stat balance val-balance">
                         <span class="lbl">คงเหลือ</span>
-                        <span class="val">฿${record.netBalance.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
+                        <span class="val">฿${netBal.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2})}</span>
                     </div>
                 </div>
             </article>
@@ -1439,23 +1519,27 @@ function syncSlidersToState() {
 // Sync settings tab input values on load
 function syncSettingsInputs() {
     const c = state.config;
-    document.getElementById('setBaseSalary').value = c.baseSalary;
-    document.getElementById('setBaseDays').value = c.baseDays;
-    document.getElementById('setShiftRate').value = c.shiftRate;
-    document.getElementById('setBreakfastRate').value = c.breakfastRate;
-    document.getElementById('setOtFoodRate').value = c.otFoodRate;
-    document.getElementById('setTravelRate').value = c.travelRate;
-    document.getElementById('setTargetRate').value = c.targetRate;
-    document.getElementById('setRentRate').value = c.rentRate;
-    document.getElementById('setDiligenceRate').value = c.diligenceRate;
-    document.getElementById('setIncentiveRate').value = c.incentiveRate;
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+    };
+    setVal('setBaseSalary', c.baseSalary);
+    setVal('setBaseDays', c.baseDays);
+    setVal('setShiftRate', c.shiftRate);
+    setVal('setBreakfastRate', c.breakfastRate);
+    setVal('setOtFoodRate', c.otFoodRate);
+    setVal('setTravelRate', c.travelRate);
+    setVal('setTargetRate', c.targetRate);
+    setVal('setRentRate', c.rentRate);
+    setVal('setDiligenceRate', c.diligenceRate);
+    setVal('setIncentiveRate', c.incentiveRate);
     
-    document.getElementById('setStandardHours').value = c.standardHours;
-    document.getElementById('setOtHoursPerDay').value = c.otHoursPerDay;
-    document.getElementById('setMulOtNormal').value = c.mulOtNormal;
-    document.getElementById('setMulWeekendStd').value = c.mulWeekendStd;
-    document.getElementById('setMulWeekendOt').value = c.mulWeekendOt;
-    document.getElementById('setSocialSecurity').value = c.socialSecurity;
+    setVal('setStandardHours', c.standardHours);
+    setVal('setOtHoursPerDay', c.otHoursPerDay);
+    setVal('setMulOtNormal', c.mulOtNormal);
+    setVal('setMulWeekendStd', c.mulWeekendStd);
+    setVal('setMulWeekendOt', c.mulWeekendOt);
+    setVal('setSocialSecurity', c.socialSecurity);
     renderCustomRatesInputs();
 }
 
@@ -1467,6 +1551,7 @@ function openNewRateModal() {
     const rateModalEl = document.getElementById('newRateModal');
     if (rateModalEl) {
         rateModalEl.classList.add('active');
+        if (document.body && document.body.classList) document.body.classList.add('modal-open');
         const nameEl = document.getElementById('newRateName');
         const valEl = document.getElementById('newRateValue');
         const typeEl = document.getElementById('newRateType');
@@ -1483,6 +1568,9 @@ function closeNewRateModal() {
     const rateModalEl = document.getElementById('newRateModal');
     if (rateModalEl) {
         rateModalEl.classList.remove('active');
+        if (document.body && document.body.classList && !document.querySelector('.modal.active')) {
+            document.body.classList.remove('modal-open');
+        }
     }
 }
 
@@ -1495,7 +1583,7 @@ function saveNewCustomRateItem() {
 
         const name = nameEl ? nameEl.value.trim() : '';
         const type = (typeEl && typeEl.value) ? typeEl.value : 'monthly';
-        const rate = valEl ? (Number(valEl.value) || 0) : 0;
+        const rate = valEl ? Math.max(0, Number(valEl.value) || 0) : 0;
         const icon = (iconEl && iconEl.value) ? iconEl.value : 'award';
 
         if (!name) {
@@ -1549,7 +1637,7 @@ function updateCustomRateValue(id, val) {
     if (!state.config || !Array.isArray(state.config.customRates)) return;
     const item = state.config.customRates.find(r => r.id === id);
     if (item) {
-        item.rate = Number(val) || 0;
+        item.rate = Math.max(0, Number(val) || 0);
         if (typeof calculateAll === 'function') calculateAll();
         if (typeof updateChart === 'function') updateChart();
         if (typeof renderSalaryTable === 'function') renderSalaryTable();
@@ -1582,22 +1670,27 @@ function renderCustomRatesInputs() {
     const renderCard = (item) => {
         const typeLabel = item.type === 'daily' ? 'บาท / วัน' : 'บาท / เดือน';
         const typeClass = item.type === 'daily' ? 'daily' : 'monthly';
+        const safeId = escapeHtml(item.id);
+        const safeIdJs = escapeJsAttr(item.id);
+        const safeName = escapeHtml(item.name);
+        const safeIcon = escapeHtml(item.icon || 'award');
+        const safeRate = Math.max(0, Number(item.rate) || 0);
         return `
-            <div class="rate-config-card custom-rate-card" id="rate_card_${item.id}">
+            <div class="rate-config-card custom-rate-card" id="rate_card_${safeId}">
                 <div class="rate-config-header">
-                    <div class="rate-config-icon custom"><i data-lucide="${item.icon || 'award'}"></i></div>
+                    <div class="rate-config-icon custom"><i data-lucide="${safeIcon}"></i></div>
                     <div class="rate-config-meta">
-                        <span class="rate-config-label">${item.name}</span>
+                        <span class="rate-config-label">${safeName}</span>
                         <span class="rate-config-badge ${typeClass}">${typeLabel}</span>
                     </div>
-                    <button type="button" class="delete-custom-rate-btn" onclick="deleteCustomRateItem('${item.id}')" title="ลบรายการนี้">
+                    <button type="button" class="delete-custom-rate-btn" onclick="deleteCustomRateItem('${safeIdJs}')" title="ลบรายการนี้">
                         <i data-lucide="trash-2"></i>
                     </button>
                 </div>
                 <div class="rate-config-input">
                     <div class="input-with-icon">
                         <span class="prefix">฿</span>
-                        <input type="number" min="0" value="${item.rate || 0}" onfocus="this.select()" onchange="updateCustomRateValue('${item.id}', this.value)">
+                        <input type="number" min="0" value="${safeRate}" onfocus="this.select()" onchange="updateCustomRateValue('${safeIdJs}', this.value)">
                     </div>
                 </div>
             </div>
@@ -1695,6 +1788,7 @@ function initEventListeners() {
                 const max = Number(sliderEl.max);
                 
                 // Constraints
+                if (!Number.isFinite(val)) val = min;
                 if (val < min) val = min;
                 if (val > max) val = max;
                 
@@ -1713,7 +1807,8 @@ function initEventListeners() {
     const bonusInp = document.getElementById('inputBonus');
     if (bonusInp) {
         bonusInp.addEventListener('change', (e) => {
-            state.inputs.bonus = Number(e.target.value) || 0;
+            state.inputs.bonus = Math.max(0, Number(e.target.value) || 0);
+            e.target.value = state.inputs.bonus;
             calculateAll();
             updateChart();
             saveDataToLocalStorage();
@@ -1733,6 +1828,9 @@ function initEventListeners() {
                 config: JSON.parse(JSON.stringify(state.config)),
                 inputs: JSON.parse(JSON.stringify(state.inputs)),
                 expenses: JSON.parse(JSON.stringify(state.expenses)),
+                calendar: (state.monthlyData[state.currentMonth] && state.monthlyData[state.currentMonth].calendar)
+                    ? JSON.parse(JSON.stringify(state.monthlyData[state.currentMonth].calendar))
+                    : {},
                 totalRevenue: calculations.totalRevenue,
                 totalExpenses: calculations.totalExpenses,
                 netBalance: calculations.netBalance
@@ -1759,34 +1857,39 @@ function initEventListeners() {
     function saveAllSettings() {
         const getNum = (id, fallback) => {
             const el = document.getElementById(id);
-            return el ? (Number(el.value) || 0) : fallback;
+            if (!el || String(el.value).trim() === '') return fallback;
+            const n = Number(el.value);
+            return Number.isFinite(n) ? n : NaN;
         };
 
-        state.config.baseSalary = getNum('setBaseSalary', state.config.baseSalary);
-        state.config.baseDays = getNum('setBaseDays', state.config.baseDays) || 30;
-        state.config.shiftRate = getNum('setShiftRate', state.config.shiftRate);
-        state.config.breakfastRate = getNum('setBreakfastRate', state.config.breakfastRate);
-        state.config.otFoodRate = getNum('setOtFoodRate', state.config.otFoodRate);
-        state.config.travelRate = getNum('setTravelRate', state.config.travelRate);
-        state.config.targetRate = getNum('setTargetRate', state.config.targetRate);
-        state.config.rentRate = getNum('setRentRate', state.config.rentRate);
-        state.config.diligenceRate = getNum('setDiligenceRate', state.config.diligenceRate);
-        state.config.incentiveRate = getNum('setIncentiveRate', state.config.incentiveRate);
-        
-        state.config.standardHours = getNum('setStandardHours', state.config.standardHours) || 8;
-        state.config.otHoursPerDay = getNum('setOtHoursPerDay', state.config.otHoursPerDay) || 2.5;
-        state.config.mulOtNormal = getNum('setMulOtNormal', state.config.mulOtNormal) || 1.5;
-        state.config.mulWeekendStd = getNum('setMulWeekendStd', state.config.mulWeekendStd) || 1.0;
-        state.config.mulWeekendOt = getNum('setMulWeekendOt', state.config.mulWeekendOt) || 3.0;
-        state.config.socialSecurity = getNum('setSocialSecurity', state.config.socialSecurity);
+        const nextConfig = {
+            ...state.config,
+            baseSalary: getNum('setBaseSalary', state.config.baseSalary),
+            baseDays: getNum('setBaseDays', state.config.baseDays),
+            shiftRate: getNum('setShiftRate', state.config.shiftRate),
+            breakfastRate: getNum('setBreakfastRate', state.config.breakfastRate),
+            otFoodRate: getNum('setOtFoodRate', state.config.otFoodRate),
+            travelRate: getNum('setTravelRate', state.config.travelRate),
+            targetRate: getNum('setTargetRate', state.config.targetRate),
+            rentRate: getNum('setRentRate', state.config.rentRate),
+            diligenceRate: getNum('setDiligenceRate', state.config.diligenceRate),
+            incentiveRate: getNum('setIncentiveRate', state.config.incentiveRate),
+            standardHours: getNum('setStandardHours', state.config.standardHours),
+            otHoursPerDay: getNum('setOtHoursPerDay', state.config.otHoursPerDay),
+            mulOtNormal: getNum('setMulOtNormal', state.config.mulOtNormal),
+            mulWeekendStd: getNum('setMulWeekendStd', state.config.mulWeekendStd),
+            mulWeekendOt: getNum('setMulWeekendOt', state.config.mulWeekendOt),
+            socialSecurity: getNum('setSocialSecurity', state.config.socialSecurity)
+        };
 
-        const validationErrors = validatePayrollInputs(state.config, state.inputs);
+        const validationErrors = validatePayrollInputs(nextConfig, state.inputs);
         if (validationErrors.length > 0) {
             syncSettingsInputs();
             showToast('บันทึกไม่ได้: ' + validationErrors[0], 'error');
             return;
         }
 
+        state.config = nextConfig;
         calculateAll();
         updateChart();
         renderExpensesInputs();
@@ -1800,7 +1903,14 @@ function initEventListeners() {
 
     function resetAllSettings() {
         if (confirm("ต้องการกู้คืนอัตราแนะนำเริ่มต้นจากไฟล์ Excel ต้นฉบับหรือไม่?")) {
-            state.config = { ...DEFAULT_CONFIG };
+            const preservedSavings = (state.config && state.config.savings) ? { ...state.config.savings } : { ...DEFAULT_SAVINGS_CONFIG };
+            const preservedTax = (state.config && state.config.tax) ? { ...state.config.tax } : { ...DEFAULT_TAX_CONFIG };
+            state.config = {
+                ...DEFAULT_CONFIG,
+                customRates: [],
+                savings: preservedSavings,
+                tax: preservedTax
+            };
             syncSettingsInputs();
             calculateAll();
             updateChart();
@@ -1850,23 +1960,35 @@ function initEventListeners() {
      if (addExpenseBtn && modalEl) {
          addExpenseBtn.addEventListener('click', () => {
              modalEl.classList.add('active');
-             document.getElementById('newExpenseLabel').value = '';
-             document.getElementById('newExpenseValue').value = '';
+             if (document.body && document.body.classList) document.body.classList.add('modal-open');
+             const lblEl = document.getElementById('newExpenseLabel');
+             const valEl = document.getElementById('newExpenseValue');
+             if (lblEl) lblEl.value = '';
+             if (valEl) valEl.value = '';
              // รีเซ็ตไอคอนกลับตัวเลือกแรกทุกครั้งที่เปิดใหม่
              const iconSelect = document.getElementById('newExpenseIcon');
              if (iconSelect) iconSelect.selectedIndex = 0;
          });
      }
  
-     const hideModal = () => modalEl.classList.remove('active');
+     const hideModal = () => {
+         if (!modalEl) return;
+         modalEl.classList.remove('active');
+         if (document.body && document.body.classList && !document.querySelector('.modal.active')) {
+             document.body.classList.remove('modal-open');
+         }
+     };
      if (closeModalBtn) closeModalBtn.addEventListener('click', hideModal);
      if (cancelModalBtn) cancelModalBtn.addEventListener('click', hideModal);
  
      if (saveNewExpenseBtn) {
          saveNewExpenseBtn.addEventListener('click', () => {
-             const label = document.getElementById('newExpenseLabel').value.trim();
-             const val = Number(document.getElementById('newExpenseValue').value) || 0;
-             const icon = document.getElementById('newExpenseIcon').value;
+             const labelEl = document.getElementById('newExpenseLabel');
+             const valEl = document.getElementById('newExpenseValue');
+             const iconEl = document.getElementById('newExpenseIcon');
+             const label = labelEl ? labelEl.value.trim() : '';
+             const val = valEl ? Math.max(0, Number(valEl.value) || 0) : 0;
+             const icon = iconEl ? iconEl.value : 'help-circle';
  
              if (!label) {
                  alert("กรุณากรอกชื่อหมวดหมู่รายจ่าย");
@@ -2203,6 +2325,37 @@ function initPwaInstallPrompt() {
 
 // 11.1 PIN security, lock overlay & setup state
 let enteredLockPin = '';
+let pinFailedAttempts = 0;
+let pinLockoutUntil = 0;
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_LOCKOUT_MS = 30 * 1000;
+
+async function verifyCurrentPinPrompt(actionLabel) {
+    if (!state.pinConfig || !state.pinConfig.enabled || !state.pinConfig.pinHash) return true;
+    const now = Date.now();
+    if (pinLockoutUntil > now) {
+        const secs = Math.ceil((pinLockoutUntil - now) / 1000);
+        showToast(`ป้อนรหัสผิดหลายครั้ง กรุณารออีก ${secs} วินาที`, 'error');
+        return false;
+    }
+    const input = prompt(`กรุณากรอกรหัส PIN ปัจจุบันเพื่อ${actionLabel}`);
+    if (input === null) return false;
+    const hash = await hashPin(String(input));
+    if (hash !== state.pinConfig.pinHash) {
+        pinFailedAttempts += 1;
+        if (pinFailedAttempts >= PIN_MAX_ATTEMPTS) {
+            pinLockoutUntil = Date.now() + PIN_LOCKOUT_MS;
+            pinFailedAttempts = 0;
+            showToast('รหัส PIN ไม่ถูกต้องหลายครั้ง ระบบล็อกชั่วคราว 30 วินาที', 'error');
+        } else {
+            showToast('รหัส PIN ปัจจุบันไม่ถูกต้อง', 'error');
+        }
+        return false;
+    }
+    pinFailedAttempts = 0;
+    pinLockoutUntil = 0;
+    return true;
+}
 let pinSetupState = {
     step: 1,           // 1 = Enter new PIN, 2 = Confirm PIN
     length: 4,         // 4 or 6
@@ -2264,9 +2417,13 @@ function initPinSecurity() {
     const autoLockSelect = document.getElementById('setPinAutoLock');
 
     if (setupPinBtn) setupPinBtn.addEventListener('click', () => openPinSetupModal(false));
-    if (changePinBtn) changePinBtn.addEventListener('click', () => openPinSetupModal(true));
+    if (changePinBtn) changePinBtn.addEventListener('click', async () => {
+        if (!(await verifyCurrentPinPrompt('เปลี่ยนรหัส PIN'))) return;
+        openPinSetupModal(true);
+    });
     if (disablePinBtn) {
-        disablePinBtn.addEventListener('click', () => {
+        disablePinBtn.addEventListener('click', async () => {
+            if (!(await verifyCurrentPinPrompt('ปิดการใช้งานรหัส PIN'))) return;
             if (confirm('คุณต้องการปิดการใช้งานระบบล็อกรหัส PIN ใช่หรือไม่?')) {
                 state.pinConfig.enabled = false;
                 state.pinConfig.pinHash = '';
@@ -2323,7 +2480,7 @@ function initPinSecurity() {
     // 4. PIN Setup Modal listeners
     initPinSetupModalListeners();
 
-    // 5. Auto-lock on visibilitychange
+    // 5. Auto-lock & push sync on visibilitychange (single consolidated listener)
     if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', () => {
             if (document.hidden) {
@@ -2332,6 +2489,14 @@ function initPinSecurity() {
                 checkAutoLock();
                 if (!state.isLocked && typeof checkDailyOtPrompt === 'function') {
                     checkDailyOtPrompt();
+                }
+                if (typeof syncPushSettingsUI === 'function') syncPushSettingsUI();
+                if (typeof flushPendingPushUnsubs === 'function') {
+                    flushPendingPushUnsubs().then(() => {
+                        if (typeof isPushEnabledLocally === 'function' && isPushEnabledLocally() && typeof reconcilePushSubscription === 'function') {
+                            reconcilePushSubscription();
+                        }
+                    });
                 }
             }
         });
@@ -2342,7 +2507,7 @@ function initPinSecurity() {
         window.addEventListener('keydown', (e) => {
             // If lock screen is visible
             const lockOverlay = document.getElementById('pinLockOverlay');
-            if (lockOverlay && lockOverlay.style.display !== 'none') {
+            if (lockOverlay && state.isLocked && lockOverlay.style.display !== 'none') {
                 if (e.key >= '0' && e.key <= '9') {
                     e.preventDefault();
                     handleLockDigit(e.key);
@@ -2498,11 +2663,26 @@ function handleLockClear() {
 }
 
 async function checkLockPin() {
-    const hash = await hashPin(enteredLockPin);
     const errEl = document.getElementById('pinLockError');
     const dotsEl = document.getElementById('pinDotsContainer');
+    const now = Date.now();
+
+    if (pinLockoutUntil > now) {
+        const secs = Math.ceil((pinLockoutUntil - now) / 1000);
+        if (errEl) {
+            errEl.className = 'pin-status-msg error';
+            errEl.textContent = `ป้อนรหัสผิดหลายครั้ง กรุณารอ ${secs} วินาที`;
+        }
+        enteredLockPin = '';
+        renderLockDots();
+        return;
+    }
+
+    const hash = await hashPin(enteredLockPin);
 
     if (hash === state.pinConfig.pinHash) {
+        pinFailedAttempts = 0;
+        pinLockoutUntil = 0;
         if (errEl) {
             errEl.className = 'pin-status-msg success';
             errEl.textContent = 'ปลดล็อกสำเร็จ';
@@ -2512,10 +2692,17 @@ async function checkLockPin() {
             showToast('ปลดล็อกหน้าจอแล้ว', 'success');
         }, 150);
     } else {
+        pinFailedAttempts += 1;
+        if (pinFailedAttempts >= PIN_MAX_ATTEMPTS) {
+            pinLockoutUntil = Date.now() + PIN_LOCKOUT_MS;
+            pinFailedAttempts = 0;
+        }
         if (dotsEl) dotsEl.classList.add('shake');
         if (errEl) {
             errEl.className = 'pin-status-msg error';
-            errEl.textContent = 'รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่';
+            errEl.textContent = pinLockoutUntil > Date.now()
+                ? 'รหัส PIN ผิดหลายครั้ง ระบบล็อกชั่วคราว 30 วินาที'
+                : 'รหัส PIN ไม่ถูกต้อง กรุณาลองใหม่';
         }
         setTimeout(() => {
             if (dotsEl) dotsEl.classList.remove('shake');
@@ -2689,7 +2876,10 @@ async function advanceSetupStep() {
             state.pinConfig.lastUnlockedTime = Date.now();
 
             const autoSelect = document.getElementById('setPinAutoLock');
-            if (autoSelect) state.pinConfig.autoLockMinutes = Number(autoSelect.value) || 5;
+            if (autoSelect) {
+                const parsedAuto = Number(autoSelect.value);
+                state.pinConfig.autoLockMinutes = Number.isFinite(parsedAuto) ? parsedAuto : 5;
+            }
 
             saveDataToLocalStorage();
             syncPinSettingsUI();
@@ -2888,15 +3078,24 @@ function updateSavingsGoalUI() {
 
 // 13.1 Tax calculation & UI
 function calculateAnnualTax() {
-    const monthlyRev = calculations.totalRevenue || 0;
-    const history = state.history || [];
+    const monthlyRev = Math.max(0, Number(calculations.totalRevenue) || 0);
+    const history = Array.isArray(state.history) ? state.history : [];
     const taxConfig = state.config.tax || DEFAULT_TAX_CONFIG;
 
-    // 1. Calculate or Project Annual Gross
+    // 1. Determine target tax year (Thai BE year) and filter history to that year only
+    const currentYearMatch = String(state.currentMonth || '').match(/(\d{4})$/);
+    const targetYear = currentYearMatch ? currentYearMatch[1] : String(new Date().getFullYear() + 543);
+    const yearHistory = history.filter(r => {
+        if (!r || typeof r !== 'object') return false;
+        const m = String(r.month || '').match(/(\d{4})$/);
+        return m ? m[1] === targetYear : false;
+    });
+
+    // Calculate or Project Annual Gross for the target year only
     let annualGross = 0;
-    if (history.length >= 1) {
-        const historySum = history.reduce((sum, r) => sum + (Number(r.totalRevenue) || 0), 0);
-        const recordedCount = history.length;
+    let recordedCount = yearHistory.length;
+    if (recordedCount >= 1) {
+        const historySum = yearHistory.reduce((sum, r) => sum + Math.max(0, Number(r.totalRevenue) || 0), 0);
         annualGross = historySum + (monthlyRev * Math.max(0, 12 - recordedCount));
     } else {
         annualGross = monthlyRev * 12;
@@ -2908,20 +3107,32 @@ function calculateAnnualTax() {
     // 3. Personal deduction (60,000)
     const personalDeduction = 60000;
 
-    // 4. Social Security deduction (actual or 9,000 max)
-    const ssoMonthly = state.config.socialSecurity || 0;
-    const ssoAnnual = Math.min(ssoMonthly * 12, 9000);
+    // 4. Social Security deduction (actual from year history + projected remaining months, max 9,000)
+    const ssoMonthly = Math.max(0, Number(state.config.socialSecurity) || 0);
+    let ssoRawAnnual = ssoMonthly * 12;
+    if (recordedCount >= 1) {
+        const historySso = yearHistory.reduce((sum, r) => {
+            const hasRev = (Number(r.totalRevenue) || 0) > 0;
+            if (!hasRev) return sum;
+            const recSso = (r.config && Number.isFinite(Number(r.config.socialSecurity)))
+                ? Math.max(0, Number(r.config.socialSecurity))
+                : ssoMonthly;
+            return sum + recSso;
+        }, 0);
+        ssoRawAnnual = historySso + (ssoMonthly * Math.max(0, 12 - recordedCount));
+    }
+    const ssoAnnual = Math.min(ssoRawAnnual, 9000);
 
-    // 5. Additional custom deductions
-    const pvd = Number(taxConfig.customPvd) || 0;
-    const lifeInsurance = Number(taxConfig.lifeInsurance) || 0;
-    const homeLoan = Number(taxConfig.homeLoanInterest) || 0;
+    // 5. Additional custom deductions (clamped non-negative)
+    const pvd = Math.max(0, Number(taxConfig.customPvd) || 0);
+    const lifeInsurance = Math.max(0, Number(taxConfig.lifeInsurance) || 0);
+    const homeLoan = Math.max(0, Number(taxConfig.homeLoanInterest) || 0);
     const additionalTotal = pvd + lifeInsurance + homeLoan;
 
     const totalDeductions = expenseDeduction + personalDeduction + ssoAnnual + additionalTotal;
     const taxableIncome = Math.max(0, annualGross - totalDeductions);
 
-    // 6. Progressive Tax Brackets
+    // 6. Progressive Thai Tax Brackets (ภ.ง.ด.91)
     let tax = 0;
     let bracketName = '0% (ได้รับการยกเว้น)';
 
@@ -2946,9 +3157,19 @@ function calculateAnnualTax() {
         bracketName = 'ฐาน 20%';
     }
     if (taxableIncome > 1000000) {
-        const tier5 = taxableIncome - 1000000;
+        const tier5 = Math.min(taxableIncome - 1000000, 1000000); // 1,000k - 2,000k @ 25%
         tax += tier5 * 0.25;
-        bracketName = 'ฐาน 25%+';
+        bracketName = 'ฐาน 25%';
+    }
+    if (taxableIncome > 2000000) {
+        const tier6 = Math.min(taxableIncome - 2000000, 3000000); // 2,000k - 5,000k @ 30%
+        tax += tier6 * 0.30;
+        bracketName = 'ฐาน 30%';
+    }
+    if (taxableIncome > 5000000) {
+        const tier7 = taxableIncome - 5000000; // > 5,000k @ 35%
+        tax += tier7 * 0.35;
+        bracketName = 'ฐาน 35%';
     }
 
     return {
@@ -3250,10 +3471,11 @@ function updateCalendarSummaryCounts() {
     const sumS = document.getElementById('calSumShift');
     const sumWe = document.getElementById('calSumWeekend');
 
+    const otHrsPerDay = Math.max(0, Number(state.config.otHoursPerDay ?? DEFAULT_CONFIG.otHoursPerDay) || 0);
     if (sumW) sumW.textContent = worked;
     if (sumH) sumH.textContent = halfDays;
     if (sumOt) sumOt.textContent = ot;
-    if (sumOtH) sumOtH.textContent = `${(ot * 2.5).toFixed(1)} ชม.`;
+    if (sumOtH) sumOtH.textContent = `${(ot * otHrsPerDay).toFixed(1)} ชม.`;
     if (sumS) sumS.textContent = shift;
     if (sumWe) sumWe.textContent = weekend;
 }
@@ -3275,11 +3497,11 @@ function syncCalendarToSliders() {
         }
     });
 
-    state.inputs.daysWorked = worked;
-    state.inputs.halfDays = halfDays;
-    state.inputs.otDays = ot;
-    state.inputs.shiftDays = shift;
-    state.inputs.weekendDays = weekend;
+    state.inputs.daysWorked = Math.max(0, worked);
+    state.inputs.halfDays = Math.max(0, halfDays);
+    state.inputs.otDays = Math.min(Math.max(ot, 0), MAX_OT_DAYS);
+    state.inputs.shiftDays = Math.max(0, shift);
+    state.inputs.weekendDays = Math.min(Math.max(weekend, 0), MAX_WEEKEND_DAYS);
     state.currentMonth = month;
 
     if (!state.monthlyData[month]) {
@@ -4750,13 +4972,6 @@ function initPushNotificationListeners() {
             handlePushEndpointChangedMessage(event && event.data);
         });
     }
-    document.addEventListener('visibilitychange', () => {
-        if (document.hidden) return;
-        syncPushSettingsUI();
-        flushPendingPushUnsubs().then(() => {
-            if (isPushEnabledLocally()) reconcilePushSubscription();
-        });
-    });
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('online', () => {
             flushPendingPushUnsubs();

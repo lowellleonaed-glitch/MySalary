@@ -20,3 +20,5 @@ android/.cxx/
 
 .vercel
 .env*
+.trae-html-share-packages/
+.screenshots/

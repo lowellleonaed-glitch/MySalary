@@ -24,8 +24,7 @@ const filesToCopy = [
 ];
 
 const dirsToCopy = [
-    'icons',
-    'data'
+    'icons'
 ];
 
 function copyFolderRecursiveSync(source, target) {
