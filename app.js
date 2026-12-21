@@ -2623,17 +2623,20 @@ function hidePinLockOverlay() {
     }
 }
 
-function renderLockDots() {
-    const container = document.getElementById('pinDotsContainer');
+function renderPinDots(containerId, totalLength, filledLength) {
+    const container = document.getElementById(containerId);
     if (!container) return;
 
-    const len = state.pinConfig.pinLength || 4;
     let html = '';
-    for (let i = 0; i < len; i++) {
-        const isFilled = i < enteredLockPin.length ? 'filled' : '';
+    for (let i = 0; i < totalLength; i++) {
+        const isFilled = i < filledLength ? 'filled' : '';
         html += `<span class="pin-dot ${isFilled}"></span>`;
     }
     container.innerHTML = html;
+}
+
+function renderLockDots() {
+    renderPinDots('pinDotsContainer', state.pinConfig.pinLength || 4, enteredLockPin.length);
 }
 
 function handleLockDigit(digit) {
@@ -2814,16 +2817,7 @@ function closePinSetupModal() {
 }
 
 function renderSetupDots() {
-    const container = document.getElementById('pinSetupDotsContainer');
-    if (!container) return;
-
-    const len = pinSetupState.length;
-    let html = '';
-    for (let i = 0; i < len; i++) {
-        const isFilled = i < pinSetupState.currentPin.length ? 'filled' : '';
-        html += `<span class="pin-dot ${isFilled}"></span>`;
-    }
-    container.innerHTML = html;
+    renderPinDots('pinSetupDotsContainer', pinSetupState.length, pinSetupState.currentPin.length);
 }
 
 function handleSetupDigit(digit) {
