@@ -3,7 +3,7 @@
  * Version 1.0.0
  */
 
-const CACHE_NAME = 'salaryhub-v67';
+const CACHE_NAME = 'salaryhub-v69';
 const STATIC_ASSETS = [
     './',
     './index.html',

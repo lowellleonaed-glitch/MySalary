@@ -4651,7 +4651,12 @@ body.modal-open {
     color: #0f766e;
 }
 
-.modal-body.cal-modal-body {
+.day-toggle-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.day-toggle-btn:disabled { opacity: 0.45; cursor: not-allowed; } .modal-body.cal-modal-body {
     display: flex;
     flex-direction: column;
     gap: 6px !important;

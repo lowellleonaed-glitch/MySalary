@@ -2130,12 +2130,13 @@ function getChartColors() {
 }
 
 function initChart() {
+    const canvas = document.getElementById('dashboardChart');
+    if (!canvas) return;
+
     if (typeof Chart === 'undefined') {
         showToast('ไม่สามารถโหลดกราฟได้ กรุณาเปิดอินเทอร์เน็ตแล้วรีโหลดหน้า', 'error');
         return;
     }
-    const canvas = document.getElementById('dashboardChart');
-    if (!canvas) return;
 
     const ctx = canvas.getContext('2d');
     const colors = getChartColors();
@@ -3366,11 +3367,18 @@ function selectCalendarDateKey(key) {
     const btnShift = document.getElementById('toggleDayShift');
     const btnWeekend = document.getElementById('toggleDayWeekend');
 
-    if (btnWork) btnWork.classList.toggle('active', Boolean(record.worked));
+    const isWeekend = Boolean(record.weekend);
+    if (btnWork) {
+        btnWork.classList.toggle('active', Boolean(record.worked));
+        btnWork.disabled = isWeekend;
+    }
     if (btnHalfDay) btnHalfDay.classList.toggle('active', Boolean(record.halfDay));
-    if (btnOt) btnOt.classList.toggle('active', Boolean(record.ot));
+    if (btnOt) {
+        btnOt.classList.toggle('active', Boolean(record.ot));
+        btnOt.disabled = isWeekend;
+    }
     if (btnShift) btnShift.classList.toggle('active', Boolean(record.shift));
-    if (btnWeekend) btnWeekend.classList.toggle('active', Boolean(record.weekend));
+    if (btnWeekend) btnWeekend.classList.toggle('active', isWeekend);
 
     renderCalendarModal(month);
 }
@@ -3400,6 +3408,7 @@ function toggleCalendarType(type) {
             calData[activeSelectedDateKey].weekend = false;
         }
     } else if (type === 'ot') {
+        if (calData[activeSelectedDateKey].weekend) return;
         const nextVal = !calData[activeSelectedDateKey].ot;
         calData[activeSelectedDateKey].ot = nextVal;
         if (nextVal) {
@@ -3408,6 +3417,7 @@ function toggleCalendarType(type) {
             calData[activeSelectedDateKey].halfDay = false;
         }
     } else if (type === 'worked') {
+        if (calData[activeSelectedDateKey].weekend) return;
         const nextVal = !calData[activeSelectedDateKey].worked;
         calData[activeSelectedDateKey].worked = nextVal;
         if (nextVal) {
@@ -3424,6 +3434,9 @@ function toggleCalendarType(type) {
         const nextVal = !calData[activeSelectedDateKey].weekend;
         calData[activeSelectedDateKey].weekend = nextVal;
         if (nextVal) {
+            // ทำงานวันหยุด: เคลียร์ทำงานเต็มวัน, โอที และลาครึ่งวัน (และไม่ให้ติ๊ก worked/ot)
+            calData[activeSelectedDateKey].worked = false;
+            calData[activeSelectedDateKey].ot = false;
             calData[activeSelectedDateKey].halfDay = false;
         }
     }
@@ -3905,17 +3918,13 @@ function handleDailyOtPromptAnswer(didOt) {
         const hrs = state.config.otHoursPerDay || 2.5;
         showToast(`บันทึกทำโอทีวันนี้เรียบร้อย (+${hrs} ชม.)`, 'success');
     } else if (isWeekend) {
-        // วันหยุด (ส.-อา.) กด "ไม่ทำ": ถ้ายังไม่มีข้อมูลวันนี้ปล่อยว่าง (ไม่สร้าง empty record ค้างใน localStorage)
-        // ถ้ามีข้อมูลเดิม เคลียร์ ot/weekend และลบ record ถ้าเหลือแต่ flag false ทั้งหมด
-        if (calData[todayKey]) {
-            calData[todayKey].ot = false;
-            calData[todayKey].weekend = false;
-            const rec = calData[todayKey];
-            if (!rec.worked && !rec.halfDay && !rec.ot && !rec.shift && !rec.weekend) {
-                delete calData[todayKey];
-            }
+        // วันหยุด (ส.-อา.) เสมอ: เพิ่มวันนี้เป็นวันหยุดในปฏิทิน (weekend=true) แม้ตอบ "ไม่ทำโอที"
+        if (!calData[todayKey]) {
+            calData[todayKey] = { worked: false, halfDay: false, ot: false, shift: false, weekend: false };
         }
-        showToast('บันทึกเรียบร้อย: วันนี้วันหยุด ไม่มีโอที', 'info');
+        calData[todayKey].ot = false;
+        calData[todayKey].weekend = true;
+        showToast('บันทึกวันหยุดวันนี้เรียบร้อย (ไม่มีโอที)', 'info');
     } else {
         // วันทำงานปกติ (จ.-ศ.) กด "ไม่ทำ": บันทึกว่าทำงานปกติ (worked=true, ไม่มีโอที) คง shift/weekend เดิมไว้
         if (!calData[todayKey]) {

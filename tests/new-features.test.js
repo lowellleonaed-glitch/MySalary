@@ -950,22 +950,26 @@ globalThis.__otFix = {
         assert.equal(api.state.inputs.daysWorked, 1, 'daysWorked must stay 1');
     }
 
-    // 4) Weekend "ไม่ทำ" with no prior data: leave empty, no empty record in calendar/localStorage
+    // 4) Weekend "ไม่ทำ" with no prior data: still adds the day as a holiday (weekend=true, ot=false)
     {
         const { api, storage } = createOtAnswerContext({ nowMs: SAT_MS });
         api.state.currentMonth = TARGET_MONTH;
         api.handleDailyOtPromptAnswer(false);
 
         const calData = api.getCalendarDataForMonth(TARGET_MONTH);
-        assert.equal(Object.prototype.hasOwnProperty.call(calData, SAT_KEY), false, 'weekend no-OT answer must not create an empty record');
-        assert.equal(api.state.inputs.weekendDays, 0);
+        assert.equal(Object.prototype.hasOwnProperty.call(calData, SAT_KEY), true, 'weekend no-OT answer must create a holiday record');
+        assert.equal(calData[SAT_KEY].weekend, true, 'weekend no-OT answer must mark the day as holiday');
+        assert.equal(calData[SAT_KEY].ot, false, 'weekend no-OT answer must clear ot');
+        assert.equal(calData[SAT_KEY].worked, false, 'weekend no-OT must not count as a regular worked day');
+        assert.equal(api.state.inputs.weekendDays, 1, 'weekend no-OT answer must add weekendDays');
         assert.equal(api.state.inputs.daysWorked, 0);
 
         const saved = JSON.parse(storage['salary_hub_monthly_data']);
-        assert.equal(Object.prototype.hasOwnProperty.call(saved[TARGET_MONTH].calendar, SAT_KEY), false, 'no empty record persisted');
+        assert.equal(saved[TARGET_MONTH].calendar[SAT_KEY].weekend, true, 'weekend holiday record must be persisted');
+        assert.equal(saved[TARGET_MONTH].calendar[SAT_KEY].ot, false);
     }
 
-    // 5) Weekend "ทำโอที" then reset then "ไม่ทำ": clear ot+weekend, delete empty record, weekendDays back, otDays untouched
+    // 5) Weekend "ทำโอที" then reset then "ไม่ทำ": clear ot only, holiday stays, weekendDays stays, otDays untouched
     {
         const { api } = createOtAnswerContext({ nowMs: SAT_MS });
         api.state.currentMonth = TARGET_MONTH;
@@ -977,8 +981,9 @@ globalThis.__otFix = {
         resetTodayLog(api, SAT_KEY);
         api.handleDailyOtPromptAnswer(false);
         const calData = api.getCalendarDataForMonth(TARGET_MONTH);
-        assert.equal(Object.prototype.hasOwnProperty.call(calData, SAT_KEY), false, 'cleared weekend record must be deleted');
-        assert.equal(api.state.inputs.weekendDays, 0, 'weekendDays must be decremented');
+        assert.equal(calData[SAT_KEY].weekend, true, 'weekend holiday must stay after switching answer to no-OT');
+        assert.equal(calData[SAT_KEY].ot, false, 'weekend ot must be cleared after switching answer to no-OT');
+        assert.equal(api.state.inputs.weekendDays, 1, 'weekendDays must not be decremented when holiday stays');
         assert.equal(api.state.inputs.otDays, 2, 'otDays must not be decremented by weekend clearing');
     }
 
@@ -1060,7 +1065,7 @@ globalThis.__otFix = {
         assert.equal(api.state.inputs.daysWorked, 11, 'manual slider daysWorked must be adjusted by delta (+1), never overwritten');
     }
 
-    // 11) Sunday record with shift: "ไม่ทำ" clears only ot/weekend, keeps shift, so the record is not deleted
+    // 11) Sunday record with shift: "ไม่ทำ" clears ot only, holiday (weekend) + shift stay, weekendDays stays
     {
         const SUN_MS2 = new Date(2026, 11, 20, 17, 5, 0).getTime(); // Sunday 20 Dec 2026
         const SUN_KEY = '2026-12-20';
@@ -1072,10 +1077,10 @@ globalThis.__otFix = {
         api.handleDailyOtPromptAnswer(false);
         const rec = calData[SUN_KEY];
         assert.equal(rec.ot, false, 'Sunday no-OT answer must clear ot');
-        assert.equal(rec.weekend, false, 'Sunday no-OT answer must clear weekend');
+        assert.equal(rec.weekend, true, 'Sunday no-OT answer must keep holiday weekend');
         assert.equal(rec.shift, true, 'shift flag must be kept');
         assert.equal(Object.prototype.hasOwnProperty.call(calData, SUN_KEY), true, 'record with shift=true must not be deleted');
-        assert.equal(api.state.inputs.weekendDays, 0, 'weekendDays must be decremented');
+        assert.equal(api.state.inputs.weekendDays, 1, 'weekendDays must stay when holiday remains');
     }
 
     // 12) Count clamps: daysWorked <=31 (app slider max), otDays <= MAX_OT_DAYS, weekendDays <= MAX_WEEKEND_DAYS, lower bound 0
@@ -1125,7 +1130,7 @@ globalThis.__otFix = {
         assert.equal(api.state.inputs.daysWorked, 0, 'current month inputs must stay untouched');
     }
 
-    console.log('✓ OT prompt answer recording: weekday no-OT saves worked day (persist across reload), no double counting, OT->reset->no-OT clears ot only, halfDay+shift->worked, manual slider preserved, weekend no-OT leaves no empty record (Sunday+shift keeps shift), weekend OT clear keeps otDays, clamps 0..31/MAX_OT_DAYS/MAX_WEEKEND_DAYS, cross-month (incl. missing inputs fallback) updates target month only, calendar modal refresh scoped verified');
+    console.log('✓ OT prompt answer recording: weekday no-OT saves worked day (persist across reload), no double counting, OT->reset->no-OT clears ot only, halfDay+shift->worked, manual slider preserved, weekend no-OT adds holiday (weekend=true, persisted), weekend OT clear clears ot only and keeps holiday (Sunday+shift keeps shift), clamps 0..31/MAX_OT_DAYS/MAX_WEEKEND_DAYS, cross-month (incl. missing inputs fallback) updates target month only, calendar modal refresh scoped verified');
 }
 
 console.log('\nAll New Features test assertions PASSED successfully!');
